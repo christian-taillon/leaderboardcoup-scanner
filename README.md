@@ -5,7 +5,7 @@
 
 Check Linux and macOS machines for malicious agent skills from the **LeaderboardCoup** skills.sh campaign, and for signs that one already ran.
 
-[JFrog reported](https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/) about 9,100 fake skills that tell coding agents to run a script on install. On Windows, or Linux with a Windows drive mounted (including WSL), the script installs an infostealer.
+[JFrog reported](https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/) about 10,000 fake skills that tell coding agents to run a script. They came from 33 surge.sh sites and 488 GitHub repositories. JFrog confirmed the malicious loader in 349 of those repositories; the other 139 were deleted before JFrog could check, but match the same pattern. On Windows, or Linux with a Windows drive mounted (including WSL), the script installs an infostealer.
 
 **macOS and Linux are not in the clear.** [Vero](https://www.vero.security/blog/skills-sh-leaderboard-infostealer) and [SafeDep](https://safedep.io/blog/malicious-agent-skills-skills-sh-infostealer) found that recent versions send the hostname, username and IP address from every system.
 
@@ -77,7 +77,8 @@ On Windows itself, follow the guidance in JFrog's post.
 ## Tests
 
 ```bash
-bash test/run.sh
+bash test/run.sh        # offline, harmless fixtures
+bash test/reconcile.sh  # compares detection with JFrog's current lists; also runs daily in CI
 ```
 
 ## Credit
