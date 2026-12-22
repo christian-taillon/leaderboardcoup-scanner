@@ -55,6 +55,9 @@ It is one Bash file that uses stock system tools. It works offline, never runs o
 | `0` | Nothing found |
 | `1` | Findings |
 | `2` | Nothing found, but the scan was incomplete |
+| `3` | Findings, and the scan was incomplete |
+
+An incomplete scan could not read some files or directories. The summary says so, and each one is listed as an error.
 
 ## Limits
 

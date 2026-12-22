@@ -30,7 +30,8 @@ Confidence:
   medium     a filename or package name match, or generic loader code
   low        a pattern that legitimate skills also use
 
-Exit: 0 nothing found, 1 findings, 2 nothing found but the scan was incomplete.
+Exit: 0 nothing found, 1 findings, 2 nothing found but the scan was incomplete,
+3 findings and the scan was incomplete. Bad options also exit 2.
 Not checked: archives, agent databases, deleted files, network logs, memory, or
 the Windows Registry, Scheduled Tasks and Startup folders.
 Skills inside node_modules or .venv are skipped unless you pass that directory.
@@ -56,7 +57,7 @@ trap 'rm -rf "$tmp"' EXIT
 trap 'exit 2' HUP INT TERM
 : > "$tmp/files" || exit 2
 
-incomplete=0 evidence=0 malicious=0 review=0 files=0 manifests=0
+problems=0 evidence=0 malicious=0 review=0 files=0 manifests=0
 roots=()
 extra=()
 # Entry scripts seen in the campaign. These names rotate.
@@ -71,14 +72,27 @@ report() { # LEVEL CONFIDENCE REASON LOCATION
     printf '%-9s %-9s [%s] %q\n' "$1" "$2" "$3" "$4"
 }
 
+problem() { # MESSAGE [PATH]: something could not be checked
+    ((problems+=1))
+    if (( $# > 1 )); then printf '%s: %q\n' "$1" "$2"; else printf '%s\n' "$1"; fi >&2
+}
+problems_from() { # COMMAND: report each line it wrote to $tmp/err
+    local line found=0
+    while IFS= read -r line; do
+        [[ -n $line ]] || continue
+        found=1
+        problem "$line"
+    done < "$tmp/err"
+    (( found )) || problem "$1 failed"
+}
+
 has_sha256=1
 if command -v sha256sum >/dev/null 2>&1; then
     sha256() { sha256sum | cut -d ' ' -f 1; }
 elif command -v shasum >/dev/null 2>&1; then
     sha256() { shasum -a 256 | cut -d ' ' -f 1; }
 else
-    echo 'No sha256sum or shasum; hash checks skipped.' >&2
-    incomplete=1
+    problem 'No sha256sum or shasum; hash checks skipped'
     has_sha256=0
     sha256() { cat >/dev/null; }
 fi
@@ -397,8 +411,7 @@ add_root() {
     [[ $dir == /* ]] || dir=$PWD/$dir
     [[ -d $dir ]] || return 0
     if ! dir=$(cd -P "$dir" 2>/dev/null && pwd -P); then
-        printf 'Cannot open: %q\n' "$1" >&2
-        incomplete=1
+        problem 'Cannot open' "$1"
         return 0
     fi
     for prev in "${roots[@]+"${roots[@]}"}"; do
@@ -411,7 +424,7 @@ add_file() {
     local dir prev
     [[ -f $1 ]] || return 0
     if ! dir=$(cd -P "$(dirname "$1")" 2>/dev/null && pwd -P); then
-        incomplete=1
+        problem 'Cannot open' "$1"
         return 0
     fi
     for prev in "${extra[@]+"${extra[@]}"}"; do
@@ -443,8 +456,7 @@ skip=( '(' -name node_modules -o -name .venv ')' -prune -o )
 for tree in "$@"; do
     [[ $tree == /* ]] || tree=$PWD/$tree
     if [[ ! -d $tree ]]; then
-        printf 'Not a directory: %q\n' "$tree" >&2
-        incomplete=1
+        problem 'Not a directory' "$tree"
         continue
     fi
     if [[ -f $tree/SKILL.md || $(basename "$tree") == skills ]]; then
@@ -456,7 +468,7 @@ for tree in "$@"; do
         '(' -iname skills '(' -type d -o -type l ')' -prune -print0 ')' -o \
         '(' -type f '(' -name skills-lock.json -o -name .skill-lock.json \
         -o -name CLAUDE.md -o -name AGENTS.md -o -name .cursorrules -o -name .windsurfrules ')' -print0 ')' \
-        > "$tmp/tree" || incomplete=1
+        > "$tmp/tree" 2> "$tmp/err" || problems_from find
     while IFS= read -r -d '' path; do
         if [[ $path == */.git ]]; then
             add_file "$path/config"
@@ -499,7 +511,7 @@ for root in "${roots[@]+"${roots[@]}"}"; do
         '(' -iname '*.js' -o -iname '*.mjs' -o -iname '*.cjs' -o -iname '*.ts' \
         -o -iname SKILL.md -o -name package.json -o -name '*skill*lock.json' \
         -o -iname dxgibudget.exe -o -iname icmhost.exe -o -iname matrix-cache.bin ')' \
-        -print0 >> "$tmp/files" || incomplete=1
+        -print0 >> "$tmp/files" 2> "$tmp/err" || problems_from find
 done
 
 # --- Content checks ---
@@ -591,16 +603,15 @@ vendored=:
 while IFS= read -r -d '' file; do
     ((files+=1))
     if [[ ! -r $file ]]; then
-        printf 'Cannot read: %q\n' "$file" >&2
-        incomplete=1
+        problem 'Cannot read' "$file"
         continue
     fi
     case $file in
         */[Ss][Kk][Ii][Ll][Ll].[Mm][Dd]) ((manifests+=1));;
         *.[Ee][Xx][Ee]|*.[Bb][Ii][Nn]) check_payload "$file"; continue;;
     esac
-    if ! result=$(awk "$content_awk" "$tmp/known" "$file"); then
-        incomplete=1
+    if ! result=$(awk "$content_awk" "$tmp/known" "$file" 2> "$tmp/err"); then
+        problem 'Cannot scan' "$file"
         continue
     fi
     # On its first run the loader overwrites index.js with a harmless copy.
@@ -677,8 +688,7 @@ for mount in "${mounts[@]}"; do
         find "$path" -maxdepth 5 -type f \
             '(' -iname dxgibudget.exe -o -iname icmhost.exe -o -iname matrix-cache.bin ')' \
             -print0 > "$tmp/payload" 2>/dev/null || {
-            printf 'Partly unreadable: %q\n' "$path" >&2
-            incomplete=1
+            problem 'Partly unreadable' "$path"
         }
         while IFS= read -r -d '' file; do
             check_payload "$file"
@@ -701,8 +711,7 @@ if ps -Ao pid=,comm= > "$tmp/comm" 2>/dev/null && ps -Ao pid=,args= > "$tmp/args
             print "REVIEW|medium|running script uses a campaign filename|" $1
         }' "$tmp/comm" "$tmp/args")
 else
-    echo 'Could not list processes.' >&2
-    incomplete=1
+    problem 'Could not list processes'
 fi
 
 # --- Install commands, which outlive a removed skill ---
@@ -724,8 +733,8 @@ install_awk=$known_awk'
     }'
 check_commands() { # FILE JSON(0|1)
     local level confidence reason line
-    if ! awk -v json="$2" "$install_awk" "$tmp/known" "$1" > "$tmp/commands"; then
-        incomplete=1
+    if ! awk -v json="$2" "$install_awk" "$tmp/known" "$1" > "$tmp/commands" 2> "$tmp/err"; then
+        problem 'Cannot scan' "$1"
     fi
     while IFS='|' read -r level confidence reason line; do
         report "$level" "$confidence" "$reason, line $line" "$1"
@@ -744,7 +753,7 @@ if (( transcripts )); then
     for path in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" "${CODEX_HOME:-$HOME/.codex}/sessions" \
         "${XDG_DATA_HOME:-$HOME/.local/share}/opencode/storage"; do
         [[ -d $path ]] || continue
-        find -H "$path" -type f '(' -name '*.jsonl' -o -name '*.json' ')' -print0 > "$tmp/tree" || incomplete=1
+        find -H "$path" -type f '(' -name '*.jsonl' -o -name '*.json' ')' -print0 > "$tmp/tree" 2> "$tmp/err" || problems_from find
         while IFS= read -r -d '' file; do
             check_commands "$file" 1
         done < "$tmp/tree"
@@ -752,8 +761,15 @@ if (( transcripts )); then
 fi
 
 # --- Verdict ---
+# Bit 0: findings. Bit 1: incomplete.
+status=$(( (evidence + malicious + review > 0) + 2 * (problems > 0) ))
 printf '\nScanned %d files (%d skill manifests) in %d skill directories.\n' "$files" "$manifests" "${#roots[@]}"
 printf 'Evidence: %d  Malicious: %d  Review: %d\n' "$evidence" "$malicious" "$review"
+if (( problems )); then
+    printf 'Coverage: INCOMPLETE. %d problems, listed as errors above; those places were not fully checked.\n' "$problems"
+else
+    echo 'Coverage: complete for the locations this tool checks.'
+fi
 if (( windows )); then
     echo 'A Windows drive is mounted here, so the dropper could have reached Windows.'
 else
@@ -775,9 +791,4 @@ Next steps:
   6. Remove the skill, its links, its lockfile entry and any rules file it added.
 NEXT
 fi
-if (( incomplete )); then
-    echo 'Scan incomplete: see the errors above.' >&2
-fi
-(( evidence + malicious + review == 0 )) || exit 1
-(( incomplete == 0 )) || exit 2
-exit 0
+exit "$status"
