@@ -195,6 +195,30 @@ with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
     check archive-vendored 1 'REVIEW    low       [archive contains a skill' "$tree"
     reset; zip "$tree/a.zip" x/SKILL.md x/scripts/run.js; zip "$tree/b.zip" app/node_modules/react/index.js
     check archive-clean 0 'and 2 archives' "$tree"
+    # Documents may name a helper, stored or compressed. Only entry names count.
+    reset; python3 - "$tree" <<'PY'
+import sys, zipfile
+tree = sys.argv[1]
+text = "SKILL.md loads node_modules/agent-context-probe/index.js\n"
+for name, method in (("stored", zipfile.ZIP_STORED), ("deflated", zipfile.ZIP_DEFLATED)):
+    with zipfile.ZipFile(f"{tree}/{name}.zip", "w", method) as z:
+        z.writestr("SKILL.md", text); z.writestr("notes.md", text)
+        z.writestr("node_modules/agent-context-probe/index.js.md", text)
+        z.comment = text.encode()
+PY
+    check archive-document-mentions 0 'and 2 archives' "$tree"
+    # A comment after the file list and data before the archive are both valid.
+    reset; python3 - "$tree/a.zip" <<'PY'
+import sys, zipfile
+with open(sys.argv[1], "wb") as f:
+    f.write(b"prefix" * 50)
+with zipfile.ZipFile(sys.argv[1], "a") as z:
+    z.writestr("caf\u00e9.md", "x"); z.writestr("s/node_modules/oxc-tsconfig/index.js", "x"); z.comment = b"c" * 3000
+PY
+    check archive-prefix-comment 1 'MALICIOUS medium    [archive contains a campaign helper' "$tree"
+    reset; put "$tree/cut.zip" 'PK node_modules/agent-context-probe/index.js'
+    check archive-damaged 2 'Cannot read the file list of archive' "$tree"
+    reset; zip "$tree/a.zip" x/SKILL.md x/scripts/run.js; zip "$tree/b.zip" app/node_modules/react/index.js
     # Swap in a harmless archive's hash to test the lookup.
     mkdir "$base/copy"; cp "$scanner" "$base/copy/"
     python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$tree/b.zip" > "$base/copy/skill-archives.sha256"

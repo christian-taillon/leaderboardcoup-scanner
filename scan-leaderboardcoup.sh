@@ -5,7 +5,7 @@
 set -u
 export LC_ALL=C
 
-scanner_version=0.3.0
+scanner_version=0.3.1
 # Change this whenever a source, hash, name or string below changes. If a machine
 # was scanned with an older value, scan it again.
 indicators_version=2026-12-22.2
@@ -796,20 +796,57 @@ while IFS= read -r -d '' file; do
     fi
 done < "$tmp/files"
 
-# --- ZIP archives. Entry names are stored as plain text, even when compressed. ---
+# --- ZIP archives ---
+bytes() { od -An -v -tu1; }
+zip_names() { # FILE: print its entry names from the central directory, one per line
+    local place size back
+    # The end record is in the last 65,557 bytes. It gives the directory's size, and
+    # the directory ends where the record starts.
+    place=$(tail -c 65557 "$1" | bytes | awk '
+        { for (i = 1; i <= NF; i++) b[n++] = $i }
+        END {
+            for (i = n - 22; i >= 0; i--)
+                if (b[i] == 80 && b[i+1] == 75 && b[i+2] == 5 && b[i+3] == 6 && i + 22 + b[i+20] + 256 * b[i+21] == n) {
+                    print b[i+12] + 256 * (b[i+13] + 256 * (b[i+14] + 256 * b[i+15])), n - i
+                    exit
+                }
+        }')
+    [[ -n $place ]] || return 1
+    size=${place% *} back=${place#* }
+    (( size > 0 )) || return 0
+    (( size + back <= $(wc -c < "$1") )) || return 1
+    tail -c "$((size + back))" "$1" | head -c "$size" | bytes | awk '
+        { for (i = 1; i <= NF; i++) b[n++] = $i }
+        END {
+            p = 0
+            while (p < n) {
+                if (b[p] != 80 || b[p+1] != 75 || b[p+2] != 1 || b[p+3] != 2) exit 1
+                len = b[p+28] + 256 * b[p+29]
+                name = ""
+                for (i = p + 46; i < p + 46 + len; i++)
+                    name = name (b[i] == 92 ? "/" : b[i] > 31 && b[i] < 127 ? sprintf("%c", b[i] + 0) : "?")
+                print name
+                p += 46 + len + b[p+30] + 256 * b[p+31] + b[p+32] + 256 * b[p+33]
+            }
+        }'
+}
 if [[ -s $tmp/archives && ! -r $archive_hashes ]]; then
     problem 'Archive hash list not found, so archives were checked by file names only' "$archive_hashes"
 fi
-helper_path="node_modules/($(alternatives "$helper_names"))/index[.]js"
+helper_path="(^|/)node_modules/($(alternatives "$helper_names"))/index[.]js$"
 while IFS= read -r -d '' file; do
     ((archives+=1))
     if [[ ! -r $file ]]; then
         problem 'Cannot read' "$file"
     elif (( has_sha256 )) && [[ -r $archive_hashes ]] && grep -qxF "$(sha256 < "$file")" "$archive_hashes"; then
         report MALICIOUS confirmed 'campaign skill archive, hash confirmed' "$file"
-    elif grep -aqE "$helper_path" "$file"; then
+    elif ! grep -aqF node_modules "$file"; then
+        : # Names are never compressed, so there is nothing to look for.
+    elif ! zip_names "$file" > "$tmp/names"; then
+        problem 'Cannot read the file list of archive' "$file"
+    elif grep -qE "$helper_path" "$tmp/names"; then
         report MALICIOUS medium 'archive contains a campaign helper package' "$file"
-    elif grep -aqE 'node_modules/.+[.][cm]?js' "$file" && grep -aq 'SKILL[.]md' "$file"; then
+    elif grep -qE '(^|/)node_modules/.+[.][cm]?js$' "$tmp/names" && grep -qiE '(^|/)SKILL[.]md$' "$tmp/names"; then
         report REVIEW low 'archive contains a skill with its own node_modules' "$file"
     fi
 done < "$tmp/archives"
