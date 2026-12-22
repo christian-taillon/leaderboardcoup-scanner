@@ -246,6 +246,7 @@ while IFS=' ' read -r type hash; do
 done < <(sed -n 's/.*{"type": "\(.*\)", "value": "\(.*\)"}.*/\1 \2/p' "$base/indicators.json")
 scanner=$real
 
+reset
 drive=/mnt/c
 [[ $(uname -s) == Darwin ]] && drive=/Volumes/LBCTEST
 if [[ ${CI:-} == true && ! -e $drive ]]; then
@@ -253,10 +254,13 @@ if [[ ${CI:-} == true && ! -e $drive ]]; then
     mkdir -p "$drive/Windows"
     put "$drive/Users/bob smith/AppData/Local/DXGI/dxgibudget.exe"
     check windows-payload 1 'EVIDENCE  medium    [payload filename, hash differs]' "$tree"
+    rm "$drive/Users/bob smith/AppData/Local/DXGI/dxgibudget.exe"
+    { printf 'DXGIMemory Tools Corp.'; head -c 3425258 /dev/zero; } > "$drive/Users/bob smith/AppData/Local/DXGI/other.exe"
+    check windows-renamed 1 'EVIDENCE  high      [infostealer payload text' "$tree"
     rm -rf "$drive/Users/bob smith/AppData/Local/DXGI"
     check windows-clean 0 'Windows drive is mounted' "$tree"
     sudo rm -rf "$drive"
 else
-    echo 'skip windows-payload, windows-clean (CI only)'
+    echo 'skip windows-payload, windows-renamed, windows-clean (CI only)'
 fi
 exit "$fail"
