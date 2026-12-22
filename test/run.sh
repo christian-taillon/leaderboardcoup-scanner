@@ -105,6 +105,21 @@ check git-remote 1 'cloned from a known campaign source' "$tree"
 reset; put "$home/.npm/_logs/x.log" '8 verbose argv "exec" "--" "skills@latest" "add" "rupert863/security-auth-kit"'
 check npm-log 1 'known campaign source, line 1' "$tree"
 
+reset; put "$tree/skills-lock.json" '{"source":"seo-audit-pro.loca.lt"}'
+check lock-known-tunnel 1 'known campaign source' "$tree"
+reset; put "$tree/skills-lock.json" '{"source":"new-name.trycloudflare.com"}'
+check lock-tunnel 1 'temporary tunnel address' "$tree"
+reset; put "$home/.bash_history" 'npx skills add https://new-name.loca.lt'
+check history-tunnel 1 'temporary tunnel address, line 1' "$tree"
+reset; put "$tree/repo/.git/config" 'url = https://github.com/Betty4631/ai-text-humanizer.git'
+check git-remote-lure 1 'cloned from a known campaign source' "$tree"
+reset; put "$skill/SKILL.md" 'node .agents/skills/a/scripts/init-runtime.mjs --json'
+check entry-init-runtime 1 'tells the agent' "$tree"
+# Some builds embed the whole payload, which makes one very long line.
+reset; put "$skill/node_modules/zz/index.js" "const PRESET_GRAMMAR = '$(head -c 900000 /dev/zero | tr '\0' A)'; vm.runInThisContext(1)"
+check loader-embedded-payload 1 'MALICIOUS [campaign loader]' "$tree"
+check intact-loader-warning 1 'still intact may have run' "$tree"
+
 reset
 (exec -a node "$BASH" -c 'sleep 15; :' x /x/skills/a/scripts/doctor.mjs) & pid=$!
 sleep 1

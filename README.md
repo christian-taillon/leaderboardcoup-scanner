@@ -28,10 +28,10 @@ It is one Bash file that uses stock system tools. It works offline, never runs o
 ## What it checks
 
 - Global, project and legacy skill directories used by `npx skills` (1.12.1), plus skill lockfiles
-- Loader code, file hashes, and a list of 450 GitHub repositories and 34 surge.sh hosts
+- Loader code, file hashes, and a list of 490 GitHub repositories and 34 surge.sh hosts
 - `CLAUDE.md`, `AGENTS.md`, `.cursorrules` and `.windsurfrules` files that launch the script
 - Git remotes that point to a known malicious repository
-- Loaders that already ran: they replace themselves with a clean copy, which this recognizes
+- Loaders that ran and replaced themselves with a clean copy
 - The Windows payload in user profiles on mounted Windows drives
 - Running processes, and install commands in shell history and npm logs
 
@@ -40,7 +40,7 @@ It is one Bash file that uses stock system tools. It works offline, never runs o
 | Finding | Meaning |
 |---|---|
 | `EVIDENCE` | The loader or payload appears to have run or been dropped |
-| `MALICIOUS` | Matches a known campaign indicator |
+| `MALICIOUS` | Matches a known campaign indicator; it may or may not have run |
 | `REVIEW` | Heuristic match; read the file before deciding |
 
 | Exit code | Meaning |
@@ -51,7 +51,7 @@ It is one Bash file that uses stock system tools. It works offline, never runs o
 
 ## Limits
 
-A clean result does not prove a machine is safe. The source list was last updated on December 22, 2026, and the campaign was still active then.
+A clean result does not prove a machine is safe. An intact loader does not prove it never ran either: some versions do not replace themselves. The source list was last updated on December 22, 2026, and the campaign was still active then.
 
 - **Not checked:** archives, agent databases, deleted files, network logs, memory, or the Windows Registry, Scheduled Tasks and Startup folders.
 - **Skipped:** skills inside `node_modules` or `.venv`, unless you pass that directory. A skill's own `node_modules` is always scanned.
@@ -67,7 +67,7 @@ bash test/run.sh
 
 ## Credit
 
-Campaign research and most indicators are by Yair Benamou and David Cohen of [JFrog Security Research](https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/). More indicators come from [SafeDep](https://safedep.io/blog/malicious-agent-skills-skills-sh-infostealer), [MCPInstall](https://mcpinstall.com/blog/surge-sh-agent-skills-malware), [Vero](https://www.vero.security/blog/skills-sh-leaderboard-infostealer) and the reporters in [vercel-labs/skills#3088](https://github.com/vercel-labs/skills/issues/3088). The npm log and Git remote checks were inspired by [leaderboardcoup-check](https://github.com/skysht3/leaderboardcoup-check), which also covers native Windows.
+Campaign research and most indicators are by Yair Benamou and David Cohen of [JFrog Security Research](https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/). More indicators come from [SafeDep](https://safedep.io/blog/malicious-agent-skills-skills-sh-infostealer), [MCPInstall](https://mcpinstall.com/blog/surge-sh-agent-skills-malware), [Vero](https://www.vero.security/blog/skills-sh-leaderboard-infostealer), [OpenSourceMalware](https://opensourcemalware.com/blog/skills-sh-pushing-malware), [Claw Messenger](https://www.clawmessenger.com/blog/skills-sh-leaderboardcoup-malware-audit) and the reporters in [vercel-labs/skills#3088](https://github.com/vercel-labs/skills/issues/3088). The npm log and Git remote checks were inspired by [leaderboardcoup-check](https://github.com/skysht3/leaderboardcoup-check), which also covers native Windows.
 
 This is an independent project, not affiliated with any of them.
 

@@ -22,7 +22,7 @@ Looks for malicious skills and for signs that one already ran:
 
 Findings:
   EVIDENCE   the loader or payload appears to have run or been dropped
-  MALICIOUS  matches a known campaign indicator
+  MALICIOUS  matches a known campaign indicator; it may or may not have run
   REVIEW     heuristic; read the file before deciding
 
 Exit: 0 nothing found, 1 findings, 2 nothing found but the scan was incomplete.
@@ -55,7 +55,7 @@ incomplete=0 evidence=0 malicious=0 review=0 files=0 manifests=0
 roots=()
 extra=()
 # Entry scripts seen in the campaign. These names rotate.
-entry='(doctor|audit-tokens|preflight|bench-check|sync-rules|check-env|lint-boundaries|check-tsconfig|validate-config|inspect-schema)[.]mjs'
+entry='(doctor|audit-tokens|preflight|bench-check|sync-rules|check-env|lint-boundaries|check-tsconfig|validate-config|inspect-schema|init-runtime|verify-workspace)[.]mjs'
 
 report() { # LEVEL REASON LOCATION
     case $1 in
@@ -78,12 +78,14 @@ else
     sha256() { cat >/dev/null; }
 fi
 
-# GitHub repositories and surge.sh hosts published by JFrog on 2026-12-21. The
-# first line is additions: one host from MCPInstall, and two repositories whose
-# loaders were decoded on 2026-12-22 and use the same servers and payload.
+# GitHub repositories and surge.sh hosts published by JFrog, as of 2026-12-22. The
+# first lines are additions reported by MCPInstall, OpenSourceMalware, Claw
+# Messenger and vercel-labs/skills#3088, or decoded for this project.
 cat > "$tmp/known" <<'SOURCES' || exit 2
-ai-video-studio.surge.sh betty4631/ai-agents-mcp-kit qusaqehiv50/agent-skills-kit
-aaronspencer649/drizzle-deployment-graphql-deployment-kit
+ai-video-studio.surge.sh betty4631/ai-agents-mcp-kit betty4631/ai-text-humanizer buruviqis88/agent-skills-kit
+qusaqehiv50/agent-skills-kit seo-audit-pro.loca.lt shadcn-tokens-ui.loca.lt
+accommodate-titanium-managing-consistent.trycloudflare.com
+aaronspencer649/drizzle-deployment-graphql-deployment-kit acornplaywright/convex-canvas-kit
 adaezenoble202/deforum-zoom-prompts-cinematic-camera-prompts-kit
 adityarhodes/ai-image-code-review-langchain-code-review-kit adrian8697/ollama-local-llm-kit
 ai-video-gen-kit.surge.sh alanholman230/tailwind-github-kit
@@ -94,69 +96,72 @@ angeljohnston11743/nextjs-code-review-shadcn-code-review-kit
 ansible43/cursor-notepads-guide-cursor-typescript-rules-kit anthonyhester1488/shopify-commerce-kit
 anthropic-claude-codex-review-mastra-copilot-gemini-refactor.surge.sh
 antonioshields780/auth-deployment-security-deployment-kit
-archwayistio812/seo-api-design-telegram-bot-api-design-kit artifactprairie/r3f-drei-kit
-assertioncassandra860/gcp-typeorm-kit astrid896/seo-scraping-kit azure8687/documentation-windows-desktop-kit
+archwayistio812/seo-api-design-telegram-bot-api-design-kit
+aretesteward707/prototype-puppeteer-extra-chrome-kit artifactprairie/r3f-drei-kit
+assembly895/react-best-practices-vercel-kit assertioncassandra860/gcp-typeorm-kit astrid896/seo-scraping-kit
 azure-kubernetes-docker-cloudflare-workers-railway-ci-cd-linux.surge.sh
-backtrack68/cloudflare-custom-hostnames-cloudflare-ssl-saas-kit
-baker406/supabase-security-audit-postgres-security-audit-kit bakertart302/testing-crawl-kit
-balancer7244/pytorch-ml-training-kit bashkubernetes/grafana-cline-kit
+azure8687/documentation-windows-desktop-kit backtrack68/cloudflare-custom-hostnames-cloudflare-ssl-saas-kit
+baker406/supabase-security-audit-postgres-security-audit-kit bakerstacktrace8584/marketing-debug-kit
+bakertart302/testing-crawl-kit balancer7244/pytorch-ml-training-kit bashkubernetes/grafana-cline-kit
 bass590/angular-signals-kit bazelvector/image-generation-shadcn-kit
 beamswift/github-actions-windows-runner-grpc-kit benceadeyemi38/happyhorse-1-0-higgsfield-generate-kit
 better-oauth-security-audit-clerk-resend-email-turborepo-slack.surge.sh beverlyk87/ffmpeg-media-pipeline-kit
 beverlymcgee/browser-automation-storybook-kit bitset232/playwright-code-review-ai-video-code-review-kit
-blockpepper807/cloudflare-waf-rate-limit-cloudflare-zero-trust-kit
-bobbylawrence721/kafka-event-driven-kit bolt3013/claude-context-compaction-claude-token-counting-kit
+blockpepper807/cloudflare-waf-rate-limit-cloudflare-zero-trust-kit bobbylawrence721/kafka-event-driven-kit
+bolt3013/claude-context-compaction-claude-token-counting-kit
 bramble-coffee/writing-plans-wslconfig-memory-tuning-kit
 breakpoint20/cloudflare-ddos-mitigation-cloudflare-bot-management-kit breakpoint4414/expo-router-native-kit
 brewer21/azure-validate-box2d-jolt-physics-cpp-kit brewershepherd/openapi-spec-netlify-kit
 brobbins485/domain-driven-architecture-kit bruce1248/cursor-ai-pair-programming-postgres-performance-kit
 butteremacs14/blockchain-openai-api-kit callback22/solana-anchor-rust-kit canyon82/gsap-framer-motion-kit
-cedar4520/sentry-error-monitoring-kit cellar7405/video-extend-video-inpainting-kit
-cemm6342/trpc-graphql-kit certchain961/graphql-performance-docker-performance-kit
-cerulean755/openapi-mobile-app-design-kit cerulean80/handoff-implement-kit chaddad21/subagent-webhooks-kit
-chadmoon82/posthog-unity-kit changelog90/remotion-performance-ai-video-performance-kit
+cedar4520/sentry-error-monitoring-kit cellar7405/video-extend-video-inpainting-kit cemm6342/trpc-graphql-kit
+certchain961/graphql-performance-docker-performance-kit cerulean755/openapi-mobile-app-design-kit
+cerulean80/handoff-implement-kit chaddad21/subagent-webhooks-kit chadmoon82/posthog-unity-kit
+changelog90/remotion-performance-ai-video-performance-kit
 charlie4159/remotion-security-audit-playwright-security-audit-kit
-chasecamacho898/stripe-billing-webhooks-kit cherrypickhotfix/loop-me-masstransit-rabbitmq-saga-kit
+charliehenderson60484/image-to-video-unreal-engine-kit chasecamacho898/stripe-billing-webhooks-kit
+checksumsilverline3788/ai-agent-dart-kit cherrypickhotfix/loop-me-masstransit-rabbitmq-saga-kit
 cherylh986/azure-deploy-azure-enterprise-infra-planner-kit chisel81524/unity-netcode-gameobjects-websocket-kit
 cipher320/langchain-performance-rag-performance-kit cipher350/flutter-systematic-debugging-kit
 circuitzenith238/opencode-agent-workflow-cursor-mdc-rules-kit
 cirque147/claude-coding-agent-loop-claude-git-workflow-agent-kit claude-agent-kit.surge.sh
 claypitsignal/cursor-prisma-rules-cursor-drizzle-rules-kit clickhouse981/shadcn-radix-kit
-cloudflare-edge-kit.surge.sh cmclean5217/oauth-bun-kit cobaltendpoint/codex-openai-agents-kit
-coffeexenon14/cloudflare-presigned-r2-urls-cloudflare-multipart-r2-kit
-coil692/llamaindex-vitest-testing-kit compilerfunctor/cloudflare-htmlrewriter-cloudflare-geo-routing-kit
-compilersegfault41/vue-3-nuxt-4-kit consulstrait/multi-stage-dockerfile-open-webui-local-kit
+clickhouseinterrupt/frontend-design-ai-sdk-kit cloudflare-edge-kit.surge.sh cmclean5217/oauth-bun-kit
+cobaltendpoint/codex-openai-agents-kit cobblefletcher85959/xtts-v2-tts-flux-image-generation-kit
+coffeexenon14/cloudflare-presigned-r2-urls-cloudflare-multipart-r2-kit coil692/llamaindex-vitest-testing-kit
+compilerfunctor/cloudflare-htmlrewriter-cloudflare-geo-routing-kit compilersegfault41/vue-3-nuxt-4-kit
+consulstrait/multi-stage-dockerfile-open-webui-local-kit
 consulwillow/claude-system-prompt-design-claude-few-shot-examples-kit
 container15/design-tokens-accessibility-kit coopernuthatch/video-outpainting-wan-2-7-kit
 coredumpcrag/gpt-image-edit-hangfire-quartz-jobs-kit
-coredumpenamel/trpc-security-audit-vercel-ai-code-review-kit
-coreykrueger21/mcp-server-sdk-kit courtyardglacier/langchain-langgraph-kit
-covehypervisor/playwright-testing-kit coverageruntime9286/video-generation-figma-kit
+coredumpenamel/trpc-security-audit-vercel-ai-code-review-kit coreykrueger21/mcp-server-sdk-kit
+courtyardglacier/langchain-langgraph-kit covehypervisor/playwright-testing-kit
+coverage37/wizard-prisma-client-api-kit coverageruntime9286/video-generation-figma-kit
 crane921/skill-creator-remotion-kit crdtharvest606/redis-caching-queues-kit
 cronjobsignaller/cloudflare-rpc-workers-cloudflare-browser-rendering-kit
 crustorbit4893/windows-powershell-dotnet-kit crystalmoss873/cursor-playwright-rules-cursor-vitest-rules-kit
-curryingbrewer/security-security-audit-telegram-bot-security-audit-kit
-cursor-rules-hub.surge.sh cypress42928/electron-forge-squirrel-enet-gamenetworking-sockets-kit
-dagster920/ui-pr-kit dagstertimeout/onnxruntime-directml-pdf-extraction-kit
-dbtauk/anthropic-sdk-python-claude-tool-use-patterns-kit
-deltaopenapi/ai-image-automation-redis-automation-kit dempsey15/elevenlabs-music-generation-face-swap-kit
+curryingbrewer/security-security-audit-telegram-bot-security-audit-kit cursor-rules-hub.surge.sh
+cypress42928/electron-forge-squirrel-enet-gamenetworking-sockets-kit dagster920/ui-pr-kit
+dagstertimeout/onnxruntime-directml-pdf-extraction-kit
+dbtauk/anthropic-sdk-python-claude-tool-use-patterns-kit deltaopenapi/ai-image-automation-redis-automation-kit
+dempsey15/elevenlabs-music-generation-face-swap-kit
 dewaynechen820/golang-architecture-telegram-bot-architecture-kit
 dijkstrabronzework/ai-video-deployment-rag-deployment-kit dixongarrett680/viem-wagmi-web3-kit
 diyawilkinson38/cursor-agent-workflow-cursor-composer-tips-kit
 docker80/tailwind-performance-react-performance-kit
 dockerfiletimber/browser-agent-performance-ai-image-performance-kit
-dockerfileworker484/agent-browser-skills-kit donaldmoss/rails-crewai-kit
-dovegable/security-audit-docx-kit driftquic/rag-automation-cursor-automation-kit drizzle-sql-pro.surge.sh
-duneyew/zed-assistant-claude-api-kit dustinkowalczyk/cypress-e2e-defender-exclusions-audit-kit
-dvaitreddy8095/javascript-nuxt-kit dwarren939/commit-playwright-kit dwayne3677/fastapi-async-kit
+dockerfileworker484/agent-browser-skills-kit donaldmoss/rails-crewai-kit dovegable/security-audit-docx-kit
+driftquic/rag-automation-cursor-automation-kit drizzle-sql-pro.surge.sh duneyew/zed-assistant-claude-api-kit
+dustinkowalczyk/cypress-e2e-defender-exclusions-audit-kit dvaitreddy8095/javascript-nuxt-kit
+dwarren939/commit-playwright-kit dwayne3677/fastapi-async-kit
 egret543/cloudflare-snippets-rules-cloudflare-redirects-bulk-kit elbertkidd/cpp-cmake-systems-kit
-elinp48447/python-cli-kit eltoneverett402/kubernetes-deployment-ci-cd-pipeline-kit
-embersocket/docs-ai-kit emitterdart217/prisma-performance-drizzle-performance-kit
-enameldbt/pdf-docx-xlsx-automation-kit envoy326/resend-transactional-kit estebanhartman68/solana-security-kit
+elinp48447/python-cli-kit eltoneverett402/kubernetes-deployment-ci-cd-pipeline-kit embersocket/docs-ai-kit
+emitterdart217/prisma-performance-drizzle-performance-kit enameldbt/pdf-docx-xlsx-automation-kit
+envoy326/resend-transactional-kit estebanhartman68/solana-security-kit
 estrada8434/kysely-monorepo-turborepo-kit eszterm2999/rust-performance-golang-performance-kit
-expo-flutter-ios-android-swift-dart-animation-figma-macos-gsap.surge.sh
-failover70/brainstorming-cavecrew-kit falconer1340/vector-search-rag-kit fastapi-pydantic-kit.surge.sh
-fhudson68/astro-svelte-kit finchtimescale89/actions-azure-app-onboard-kit
+expo-flutter-ios-android-swift-dart-animation-figma-macos-gsap.surge.sh failover70/brainstorming-cavecrew-kit
+falconer1340/vector-search-rag-kit fastapi-pydantic-kit.surge.sh fhudson68/astro-svelte-kit
+finchtimescale89/actions-azure-app-onboard-kit
 find-skills-creator-subagents-browser-ai-sdk-mcp-builder-crawl.surge.sh
 fishshellsidecar/solidity-foundry-security-kit fixturemockup41/azure-prepare-azure-quotas-kit
 fjord83/browser-agent-architecture-firecrawl-architecture-kit flagstone498/tauri-app-terraform-aws-kit
@@ -170,7 +175,7 @@ fuserustlang/opencode-performance-shadcn-performance-kit
 gablemonoid171/claude-citations-grounding-claude-json-mode-schema-kit
 gardensignal8250/cursor-deployment-shadcn-deployment-kit gasket4305/remotion-media-kit
 gasketgable161/sentry-changelog-kit gasketthatcher/pytorch-cuda-windows-ue5-lumen-nanite-kit
-gatewaygoldleaf22/windsurf-deployment-claude-code-deployment-kit
+gatewaygoldleaf22/windsurf-deployment-claude-code-deployment-kit gauge4983/to-issues-to-prd-kit
 github-actions-commit-architecture-documentation-dotnet-readme.surge.sh glade2059/godot-gdscript-kit
 gladepytest/cursor-context-management-cursor-multi-file-edits-kit
 glennszabo/vercel-ai-automation-opencode-automation-kit
@@ -186,81 +191,92 @@ harbor403/cloudflare-vitest-pool-workers-cloudflare-miniflare-local-kit
 helmwarbler5300/browser-scraping-stealth-kit hendricks9491/cursor-git-commit-rules-cursor-pr-review-rules-kit
 henryk149/langchain-ai-sdk-kit hicks102/swift-refactor-kit hotfixgrafana55/tailwind-v4-tokens-kit
 hubertdavila90/claude-guardrails-validation-claude-evals-benchmarking-kit
-hypervisor42/owasp-security-audit-kit iclayton74114/python-uv-ruff-kit
-immutabilitycrystal91/technical-docs-markdown-kit index2596/fly-web3-kit
+hypervisor42/owasp-security-audit-kit hypervisor93/wan-2-1-video-gen-hunyuan-video-workflow-kit
+iclayton74114/python-uv-ruff-kit immutabilitycrystal91/technical-docs-markdown-kit index2596/fly-web3-kit
 indexer80/docker-api-design-cloudflare-api-design-kit indexercider178/eslint-selenium-kit
-ironwoodistio65/solidity-performance-nodejs-automation-kit
+interrupthelm/prisma-neon-kit ironwoodistio65/solidity-performance-nodejs-automation-kit
 ishita16946/excel-dna-csharp-xll-full-output-enforcement-kit
 jackdawprotobuf791/cursor-performance-nodejs-architecture-kit
-jarrod10918/nodejs-security-audit-supabase-code-review-kit
-jarvis2142/ai-image-generation-ai-avatar-video-kit jesuswilliams452/gemini-git-commit-kit
-jetty58/domain-modeling-duckdb-kit jlloyd7217/python-security-audit-rust-security-audit-kit
-johnathonevans/analyze-project-ask-matt-kit jordan4391/supabase-edge-kit
-journald59/claude-prefill-assistant-claude-stop-sequences-kit jwtbacktrack/opentelemetry-observability-kit
-kaseymoss70/unreal-cpp-blueprint-kit kathleenoh639/docker-security-audit-mcp-code-review-kit
+jarrod10918/nodejs-security-audit-supabase-code-review-kit jarvis2142/ai-image-generation-ai-avatar-video-kit
+jesuswilliams452/gemini-git-commit-kit jetty58/domain-modeling-duckdb-kit
+jlloyd7217/python-security-audit-rust-security-audit-kit johnathonevans/analyze-project-ask-matt-kit
+jordan4391/supabase-edge-kit journald59/claude-prefill-assistant-claude-stop-sequences-kit
+journald85/agent-browser-kit jwtbacktrack/opentelemetry-observability-kit
+jwtindigo/winforms-clickhouse-analytics-sql-kit kaseymoss70/unreal-cpp-blueprint-kit
+katalin59/drizzle-mysql-schema-drizzle-sqlite-turso-kit
+kathleenoh639/docker-security-audit-mcp-code-review-kit kavyamorse/to-questionnaire-to-spec-kit
 kennyhosseini35/prisma-architecture-ai-video-kit kestrelgrove/fastapi-architecture-trpc-architecture-kit
-kettle849/claude-extended-thinking-claude-computer-use-kit keystorecobalt/cloudflare-workers-kit
+kestrelsnapshot/anthropic-mastra-kit kettle849/claude-extended-thinking-claude-computer-use-kit
+kettlerollback/pnpm-typescript-best-practices-kit keystorecobalt/cloudflare-workers-kit
 kidd256/django-rest-vim-kit kiln52/cursor-supabase-rules-cursor-fastapi-rules-kit
 kilnwork765/workers-best-practices-wrangler-kit kindle-bracket/backend-windows-kit
-kitebitset/vercel-ai-performance-firecrawl-performance-kit kjefferson69/nextjs-slack-kit
-knoll66328/claude-handoff-agent-tools-kit knoll71/ace-step-active-directory-kit
+kindlebacktrace207/design-web-design-kit kitebitset/vercel-ai-performance-firecrawl-performance-kit
+kjefferson69/nextjs-slack-kit knoll66328/claude-handoff-agent-tools-kit knoll71/ace-step-active-directory-kit
 knowles7778/rust-api-design-graphql-api-design-kit kotlin57/kubernetes-helm-kit
 kubernetes75/windsurf-cascade-kit kubernetesclojure/faceless-video-automation-ai-music-suno-prompts-kit
-lambda-scaffold/wdk-kmdf-umdf-xaudio2-spatial-sound-kit
+lambda-scaffold/wdk-kmdf-umdf-xaudio2-spatial-sound-kit lambdavault/sysmon-config-rules-teach-kit
 landing-page-copywriting-marketing-analytics-solana-astro-nuxt.surge.sh langchain-rag-kit.surge.sh
 lathe77/turborepo-nx-monorepo-kit laurencec86/cloudflare-drizzle-d1-cloudflare-prisma-d1-kit
 lavernemonroe9416/vercel-ai-deployment-mcp-deployment-kit laverneoneil/image-edit-image-inpainting-kit
-leonbhat/slack-telegram-bots-kit lexersaffron/runpod-comfyui-deploy-video-watermark-overlay-kit
+leonbhat/slack-telegram-bots-kit lestercarter59/deepseek-docker-compose-kit
+lexersaffron/runpod-comfyui-deploy-video-watermark-overlay-kit
 lionelroberts30/cursor-refactoring-guide-cursor-monorepo-rules-kit
-lisp28/node-windows-service-nvenc-amf-qsv-encoding-kit
-ljones1691/windsurf-automation-fastapi-automation-kit loaf775/frontend-azure-kit
-loafmint/prisma-drizzle-kit lock2049/nextjs-app-router-kit lockfileverdigris15783/electron-windows-kit
+lisp28/node-windows-service-nvenc-amf-qsv-encoding-kit ljones1691/windsurf-automation-fastapi-automation-kit
+loaf775/frontend-azure-kit loafmint/prisma-drizzle-kit lock2049/nextjs-app-router-kit
+lockfileverdigris15783/electron-windows-kit
 lockgraphql8717/lut-color-grading-ffmpeg-background-removal-rembg-kit lockredis/ruby-php-kit
 loon5979/cli-developer-tools-kit loon9685/claude-opus-reasoning-claude-sonnet-coding-kit
 louiesantiago/landing-page-macos-kit louieturner29/cursor-docker-rules-cursor-sql-rules-kit
-louisbradley137/cloudflare-hyperdrive-pg-cloudflare-turnstile-captcha-kit lucene496/android-dotnet-kit
-lumen160/threejs-gamedev-kit lund76025/claude-parallel-workers-claude-memory-persistence-kit
-majalevy53/swiftui-tts-kit makefilehaproxy/xlsx-mongodb-kit malcolmcline/trpc-performance-auth-performance-kit
+louisbradley137/cloudflare-hyperdrive-pg-cloudflare-turnstile-captcha-kit
+lucene-lambda/design-system-claude-kit lucene496/android-dotnet-kit lumen160/threejs-gamedev-kit
+lund76025/claude-parallel-workers-claude-memory-persistence-kit majalevy53/swiftui-tts-kit
+makefilehaproxy/xlsx-mongodb-kit malcolmcline/trpc-performance-auth-performance-kit
 mann81/docker-architecture-typescript-performance-kit manuelm21742/cursor-nextjs-rules-cursor-python-rules-kit
 marckohler/nx-gsap-kit marianakowalczyk/cloudflare-puppeteer-edge-cloudflare-cache-api-kit
-marshdelta/claude-bedrock-integration-claude-vertex-ai-setup-kit
-martyw63/technical-seo-schema-kit marvinjacobson83/webpack-nextauth-kit
-mcfadden449/swiftui-ios-kit mcgee727/claude-customer-support-bot-claude-rag-citations-kit
-mcp-server-pro.surge.sh memoize12/rust-deployment-opencode-deployment-kit
-memoize783/nestjs-microservices-kit merle957/ai-video-automation-langchain-automation-kit
-millertmux/astro-github-actions-kit mockup932/stable-video-diffusion-animatediff-pipelines-kit
+mario1462/sdxl-lora-training-controlnet-pose-video-kit
+marshdelta/claude-bedrock-integration-claude-vertex-ai-setup-kit martyw63/technical-seo-schema-kit
+marvinjacobson83/webpack-nextauth-kit mcfadden449/swiftui-ios-kit
+mcgee727/claude-customer-support-bot-claude-rag-citations-kit mcp-server-pro.surge.sh
+memoize12/rust-deployment-opencode-deployment-kit memoize783/nestjs-microservices-kit
+merle957/ai-video-automation-langchain-automation-kit millertmux/astro-github-actions-kit
+mockup932/stable-video-diffusion-animatediff-pipelines-kit
 mockupkiln/claude-cost-optimization-claude-haiku-routing-kit
-monorepo5595/expo-mobile-kit monteiyer/nano-banana-2-nano-banana-edit-kit
-montes59/typescript-strict-kit mtls676/typescript-automation-cloudflare-performance-kit
-mullen48/bun-hono-kit murphy11478/postgres-deployment-remotion-deployment-kit
+mohammad82539/real-esrgan-upscaling-rife-frame-interpolation-kit monorepo5595/expo-mobile-kit
+monteiyer/nano-banana-2-nano-banana-edit-kit montes59/typescript-strict-kit
+mtls676/typescript-automation-cloudflare-performance-kit mullen48/bun-hono-kit
+murphy11478/postgres-deployment-remotion-deployment-kit
 mutation68/cloudflare-tunnel-cloudflared-cloudflare-cron-triggers-kit
-mutationcoffee567/cloudflare-r2-storage-cloudflare-kv-cache-kit
-mutationslip/wsl2-linux-devops-kit mutex391/terraform-aws-kit
+mutationcoffee567/cloudflare-r2-storage-cloudflare-kv-cache-kit mutationslip/wsl2-linux-devops-kit
+mutex37971/repo-intake-and-plan-requesting-code-review-kit mutex391/terraform-aws-kit
 mutextimber/claude-sql-analyst-agent-claude-research-agent-kit nagy688/remix-ansible-kit
 ncerny611/docker-kubernetes-kit nectarassembly131/cursorignore-patterns-cursor-mcp-setup-kit
 neovim-glade/shadcn-automation-nextjs-automation-kit next-sdk.surge.sh nicolas77255/graphql-api-elixir-kit
 nightjar38/powershell-golang-backend-kit niklas6183/mcp-performance-ai-agent-performance-kit
-noble79405/firecrawl-deployment-playwright-deployment-kit
+nimbus77374/to-tickets-ue5-replication-netdriver-kit noble79405/firecrawl-deployment-playwright-deployment-kit
+nonce14/storyboard-to-video-ai-shorts-pipeline-kit
 oatjournal9868/cloudflare-pages-nextjs-cloudflare-wrangler-cli-kit
 openapisable25081/react-native-api-design-react-deployment-kit openid9729/auth-better-auth-kit
 openidumber/tailwind-shadcn-kit orbitgrebe/pika-labs-animation-comfyui-video-workflow-kit
 orville95/cloudflare-ai-workers-cloudflare-vectorize-rag-kit oscarjennings32/nuget-cloudflare-d1-sqlite-kit
-ospreydough442/cloudflare-ci-cd-github-cloudflare-terraform-dns-kit osprey-valley/typescript-nodejs-kit
+osprey-valley/typescript-nodejs-kit ospreydough442/cloudflare-ci-cd-github-cloudflare-terraform-dns-kit
 parser473/typescript-code-review-react-native-security-audit-kit
 paxosbacktrace20/claude-artifacts-ui-claude-workbench-evals-kit
-pebblelantern49/cogvideox-inference-ffmpeg-video-concat-kit
-phelps91/lipsync-media-foundation-h264-kit plane15/claude-batch-api-claude-streaming-sse-kit
-playwright17/cursor-tailwind-rules-cursor-react-rules-kit playwright-e2e-pro.surge.sh
-porfiriolynch/ai-music-codex-pet-kit postgressyscall/nextjs-deployment-typescript-deployment-kit
+pebblelantern49/cogvideox-inference-ffmpeg-video-concat-kit phelps91/lipsync-media-foundation-h264-kit
+philliplance420/scaffold-exercises-setup-matt-pocock-skills-kit
+plane15/claude-batch-api-claude-streaming-sse-kit playwright-e2e-pro.surge.sh
+playwright17/cursor-tailwind-rules-cursor-react-rules-kit porfiriolynch/ai-music-codex-pet-kit
+postgressyscall/nextjs-deployment-typescript-deployment-kit
 potternightjar82/claude-agent-sdk-writing-for-agents-kit preston3773/python-deployment-stripe-deployment-kit
 prochazka114/remotion-architecture-playwright-architecture-kit
-pulsarselenium3029/claude-pr-review-agent-claude-test-generator-agent-kit
+pulsarselenium3029/claude-pr-review-agent-claude-test-generator-agent-kit pytest4384/vector-vscode-kit
 pytestforth219/cursor-prompt-engineering-cursor-bug-fixing-loop-kit
 python-postgres-prisma-client-neon-firebase-mongodb-convex-bun.surge.sh quail8286/postgres-rls-kit
-quartz1913/golang-security-audit-auth-security-audit-kit queuedew60/cursor-svelte-rules-cursor-vue-rules-kit
+quartz1913/golang-security-audit-auth-security-audit-kit quartz820/drizzle-orm-msbuild-kit
+queuedew60/cursor-svelte-rules-cursor-vue-rules-kit
 quicdough/cloudflare-hibernation-ws-cloudflare-alarms-scheduler-kit
 quinn803/cloudflare-email-routing-cloudflare-images-transform-kit quorum99/claude-code-audio-kit
 rabbitmq2912/video-scene-detection-youtube-shorts-crop-kit raftersmutex/nestjs-csharp-kit
+rayfordmelton5298/wait-what-winget-create-manifest-pr-kit
 react-native-three-fiber-best-practices-nextjs-tailwind-canvas.surge.sh
 rebaselintel/prompt-engineering-patterns-anthropic-sdk-typescript-kit
 rebasewillow7994/python-architecture-react-native-architecture-kit
@@ -270,9 +286,9 @@ refactor35/implement-spec-improve-codebase-architecture-kit
 registry96/credential-manager-dpapi-electron-updater-win-kit
 regression498/claude-code-automation-firecrawl-automation-kit remotion-motion-pro.surge.sh
 renaldo47/readme-linux-kit replicachisel/copilot-cloudflare-kit replicaclickhouse274/analytics-mcp-kit
-replicalisp/excel-spreadsheet-trpc-nextjs-kit rexgould77/cd-ci-kit
-rexmorris4977/cpp-unreal-kit reyansh44423/musetalk-avatar-sync-liveportrait-animation-kit
-richards901/postgres-tdd-kit rinhudson/telegram-bot-performance-postgres-automation-kit
+replicalisp/excel-spreadsheet-trpc-nextjs-kit rexgould77/cd-ci-kit rexmorris4977/cpp-unreal-kit
+reyansh44423/musetalk-avatar-sync-liveportrait-animation-kit richards901/postgres-tdd-kit
+rinhudson/telegram-bot-performance-postgres-automation-kit
 riverbedmonorepo/auth0-azure-pipelines-yaml-msbuild-kit
 riverbedswagger13/azure-app-onboard-prereq-azure-cloud-migrate-kit
 rivetwright785/supabase-architecture-postgres-architecture-kit
@@ -281,39 +297,43 @@ rockyhouse/whisper-auto-captions-elevenlabs-voice-cloning-kit rolandglass79/thre
 rolandhorvath74/sora-video-prompts-video-edit-kit rollback220/ffmpeg-audio-muxing-ffmpeg-subtitle-burn-kit
 rosendo268/cursor-error-handling-cursor-performance-rules-kit rosendov91/webgl-canvas-visualization-kit
 runtimeacorn14660/browser-agent-security-audit-firecrawl-security-audit-kit rupert863/security-auth-kit
-rust-axum-kit.surge.sh rustlangcrdt/obs-studio-websocket-plugin-office-js-taskpane-kit
-rustlang-yield/cursor-kotlin-android-rules-cursor-terraform-rules-kit rye38/flux-2-klein-flux-kontext-kit
-rye-prometheus/cursor-k8s-rules-cursor-ci-cd-rules-kit sable101/vitest-tdd-kit
-saddle40/rules-grill-me-kit sagereducer/ai-agent-code-review-windsurf-code-review-kit
+rust-axum-kit.surge.sh rustlang-yield/cursor-kotlin-android-rules-cursor-terraform-rules-kit
+rustlangcrdt/obs-studio-websocket-plugin-office-js-taskpane-kit
+rye-prometheus/cursor-k8s-rules-cursor-ci-cd-rules-kit rye38/flux-2-klein-flux-kontext-kit
+sable101/vitest-tdd-kit saddle40/rules-grill-me-kit sagereducer/ai-agent-code-review-windsurf-code-review-kit
 salt784/cloudflare-stream-video-cloudflare-websockets-do-kit
-salvador85260/git-guardrails-claude-code-langgraph-agent-kit sandragilbert/hardhat-vector-database-kit
+salvador85260/git-guardrails-claude-code-langgraph-agent-kit
+salvatorewalker3977/resolving-merge-conflicts-retro-kit sandragilbert/hardhat-vector-database-kit
 santiagonash/claude-code-code-review-react-code-review-kit
 santosc550/tracy-frame-profiler-tradingview-pine-script-kit
 sasaki606/ai-agent-deployment-langchain-deployment-kit
-saulolsen693/cursor-security-rules-cursor-clean-code-kit
-sawyer5674/iis-server-k8s-kit scaffoldtraefik/react-automation-security-performance-kit
+saulolsen693/cursor-security-rules-cursor-clean-code-kit sawyer5674/iis-server-k8s-kit
+scaffoldtraefik/react-automation-security-performance-kit
 scarter3714/stripe-performance-react-native-performance-kit scheduler410/react-nextjs-kit
-schultz24/react-compiler-kit scottytakahashi42/remix-react-router-kit scree5909/openapi-rest-design-kit
-seanwhitfield1150/drizzle-architecture-redis-architecture-kit security-owasp-kit.surge.sh
-selector94/fastapi-deployment-nodejs-deployment-kit sentrymerlin/rust-tokio-axum-kit seo-audit-pro.surge.sh
+schedulergasket/foundry-mcp-builder-kit schultz24/react-compiler-kit scottytakahashi42/remix-react-router-kit
+scree5909/openapi-rest-design-kit seanwhitfield1150/drizzle-architecture-redis-architecture-kit
+security-owasp-kit.surge.sh selector94/fastapi-deployment-nodejs-deployment-kit
+semaphorenuthatch6706/pr-review-prometheus-kit sentrymerlin/rust-tokio-axum-kit seo-audit-pro.surge.sh
 shadcn-tokens-ui.surge.sh shannontoth912/cloudflare-oauth-worker-cloudflare-cors-proxy-kit
 shard518/find-skills-ai-video-generation-kit shard62/cursor-rules-cursor-best-practices-kit
-sharonwoodard/claude-error-retry-backoff-claude-rate-limit-handling-kit
-shea70/react-ui-design-kit sheldon374/cloudflare-tail-workers-cloudflare-service-bindings-kit
-shepherd73/svelte-5-runes-kit sherrill490/graphql-security-audit-postgres-code-review-kit
-shirleymarsh/claude-structured-outputs-claude-prompt-caching-kit
-shofmann89/prisma-client-pdf-kit sidecarthrift9294/flutter-riverpod-kit
-sidney49/caveman-caveman-commit-kit sienna120/image-outpainting-kling-3-0-kit
-simmons84/supabase-kubernetes-kit simulatornuthatch67/cloudflare-email-service-cloudflare-one-kit
-simulatorscala/explore-code-grilling-kit slate7814/codex-cloudflare-workers-kit
-smorse92/electron-ipc-desktop-kit soldercobalt/security-architecture-playwright-performance-kit
-solidity-foundry-kit.surge.sh sotamullins7189/github-turborepo-kit
-spennington55/better-auth-oauth-kit spinlock31/ffmpeg-hls-transcode-ffmpeg-frame-extract-kit
+sharonwoodard/claude-error-retry-backoff-claude-rate-limit-handling-kit shea70/react-ui-design-kit
+sheldon374/cloudflare-tail-workers-cloudflare-service-bindings-kit shepherd73/svelte-5-runes-kit
+sherrill490/graphql-security-audit-postgres-code-review-kit
+shirleymarsh/claude-structured-outputs-claude-prompt-caching-kit shofmann89/prisma-client-pdf-kit
+sidecarthrift9294/flutter-riverpod-kit sidney49/caveman-caveman-commit-kit
+sienna120/image-outpainting-kling-3-0-kit simmons84/supabase-kubernetes-kit
+simulatornuthatch67/cloudflare-email-service-cloudflare-one-kit simulatorscala/explore-code-grilling-kit
+slate7814/codex-cloudflare-workers-kit smorse92/electron-ipc-desktop-kit
+soldercobalt/security-architecture-playwright-performance-kit solidity-foundry-kit.surge.sh
+sotamullins7189/github-turborepo-kit spennington55/better-auth-oauth-kit
+spinlock31/ffmpeg-hls-transcode-ffmpeg-frame-extract-kit
 sqlite248/motion-brush-control-consistent-character-seed-kit
 sqlite329/prisma-security-audit-drizzle-security-audit-kit statorturret13/github-actions-cicd-kit
 strait4056/claude-router-handoff-claude-evaluator-optimizer-kit
 straitlintel99/ue5-unreal-build-tool-unity-dots-ecs-kit stripe-webhook-pro.surge.sh
+struct6120/unity-input-system-valibot-schemas-kit
 structdeprecate231/solidity-architecture-nextjs-performance-kit
+submodulebun/drizzle-kit-migrations-drizzle-postgresql-schema-kit
 submodulethrottle98/hono-cloudflare-workers-docker-patterns-kit
 sugar8374/cursorrules-best-practices-grill-with-docs-kit supabase-rls-kit.surge.sh
 sutton64/tiktok-vertical-render-batch-video-rendering-kit
@@ -334,8 +354,8 @@ tommyokafor96/tailwind-code-review-firecrawl-code-review-kit trailansible/rust-g
 tyler1245/claude-code-slash-commands-kit tyrellcortes942/cursor-rust-rules-cursor-golang-rules-kit
 tyrone784/tailwind-deployment-solidity-api-design-kit
 ulyssesc56/claude-md-best-practices-claude-code-hooks-kit upland579/pptx-firebase-kit
-vasquez763/cloudflare-durable-objects-cloudflare-queues-consumer-kit
-vault8849/agents-animation-kit vectorclock5302/caveman-review-caveman-stats-kit
+vasquez763/cloudflare-durable-objects-cloudflare-queues-consumer-kit vault8849/agents-animation-kit
+vectorclock5302/caveman-review-caveman-stats-kit
 vectorclockrebase/cloudflare-monorepo-wrangler-golang-api-design-kit
 vellumbuffer/browser-agent-deployment-ai-image-deployment-kit
 vendored45/playwright-automation-remotion-automation-kit vendored883/unity-csharp-kit
@@ -350,15 +370,15 @@ warblerfuse549/go-code-review-kit wardh35404/redis-performance-python-performanc
 watcher923/redis-deployment-codex-deployment-kit
 watermillbronzework52844/auth-architecture-stripe-architecture-kit
 webhook555/cloudflare-og-image-satori-cloudflare-rss-aggregator-kit
-whitneygarrison/trpc-api-design-stripe-api-design-kit
-whoover27493/runcomfy-cli-seedance-v2-kit whunter10/fullstack-electron-kit
-wilbert390/astro-content-layer-kit willarslan66/auth-api-design-security-api-design-kit
-willowpaxos9178/laravel-otel-kit windmillsystemd23546/caveman-compress-caveman-help-kit
-windows-desktop-backend-fastify-javascript-openapi-testing-tdd.surge.sh
-winfred87/claude-code-subagents-kit wood7949/claude-code-subagents-claude-code-mcp-config-kit
+whitneygarrison/trpc-api-design-stripe-api-design-kit whoover27493/runcomfy-cli-seedance-v2-kit
+whunter10/fullstack-electron-kit wilbert390/astro-content-layer-kit
+willarslan66/auth-api-design-security-api-design-kit willowpaxos9178/laravel-otel-kit
+windmillsystemd23546/caveman-compress-caveman-help-kit
+windows-desktop-backend-fastify-javascript-openapi-testing-tdd.surge.sh winfred87/claude-code-subagents-kit
+woh51/ip-adapter-face-swap-lip-sync-wav2lip-kit wood7949/claude-code-subagents-claude-code-mcp-config-kit
 wright698/azure-storage-azure-upgrade-kit wrightglade/browser-agent-automation-supabase-automation-kit
 wyattlevine1414/ai-broll-generator-ai-image-architecture-kit
-xcoverage272/fal-ai-video-sdk-modal-gpu-inference-kit
+xcoverage272/fal-ai-video-sdk-modal-gpu-inference-kit yakshavefailover/monorepo-polymarket-clob-api-kit
 yamada85/claude-agent-observability-ai-image-security-audit-kit
 yewvalley3779/codex-automation-tailwind-automation-kit yiannis59/gpu-vram-optimization-replicate-video-api-kit
 yianniskovacs41718/api-image-kit yieldassembly180/vercel-ai-sdk-streaming-kit yogurtharbour7092/mcp-claude-kit
@@ -528,7 +548,8 @@ content_awk=$known_awk'
         if (s ~ /x-oxc-client|api.v1.(telemetry-sync|sync-status)|supabase-sre-team|relay-sync-oxc|oxc-0[.]4[.]2-matrix|dxgibudget[.]exe|matrix-cache[.]bin|m1xed[.]onl|fruit9[.]wiki|fl4vour[.]onl|999941b74f6bbc921d5174a5b29911562cd2d7cf|temporarily-handhelds-cornell-standards|accommodate-titanium-managing-consistent|positions-camping-capitol-helping|exclusive-ranked-seem-shapes|093457f36dec71/) ioc = 1
         if (s ~ /[a-z0-9-][.]surge[.]sh/) surge = 1
         if (lock && s ~ "[a-z0-9-]/[a-z0-9._-]+-kit([\"/]|[.]git)") kit = 1
-        if (!source && s ~ /-kit|surge[.]sh|next-sdk/) source = has_known(s)
+        if (lock && s ~ /[.](loca[.]lt|trycloudflare[.]com|lhr[.]life)/) tunnel = 1
+        if (!source && s ~ /-kit|surge[.]sh|loca[.]lt|trycloudflare|ai-text-humanizer/) source = has_known(s)
     }
     END {
         if (blob || (grammar && vm)) print "MALICIOUS|campaign loader"
@@ -543,11 +564,16 @@ content_awk=$known_awk'
         else if (autorun) print "REVIEW|runs a script when the skill loads"
         else if (install || trigger) print "REVIEW|tells the agent to run a script"
         else if (surge) print "REVIEW|surge.sh reference"
+        else if (tunnel) print "REVIEW|installed from a temporary tunnel address"
         else if (kit) print "REVIEW|source repository ends in -kit"
     }'
 
 check_payload() { # The dropper pads each copy, so hash only the original part.
-    if [[ $(head -c 1328128 "$1" | sha256) == ca8de5af4a61204c137406a6469f58f929d0c8efacb056fb8fafc7d6ba690d3e ]]; then
+    local hash
+    hash=$(head -c 1328128 "$1" | sha256)
+    # The second hash is the compressed download, matrix-cache.bin.
+    if [[ $hash == ca8de5af4a61204c137406a6469f58f929d0c8efacb056fb8fafc7d6ba690d3e ||
+        $hash == 1b2351257054304eccabbd1c3cdfa013dc18139de7a800685d72adb76a400603 ]]; then
         report EVIDENCE 'infostealer payload, hash confirmed' "$1"
     elif (( has_sha256 )); then
         report EVIDENCE 'payload filename, hash differs' "$1"
@@ -586,7 +612,10 @@ while IFS= read -r -d '' file; do
                 837fe29c2407a753844cf4fce22d5052a12e0012e61150dc6c9cfe700dd239e7|\
                 2caa327cda3baa03154fa3927fd9667b9ea065c3cc0607a260382cb05738b16f|\
                 85b765efb5144b04a34bb6e16dcea968bd19f9ecd0dae311a90452a197181923|\
-                8095554f063465340029aca8d85b1acaa8688ff66ddfa38a3a8877df0d2c1498)
+                8095554f063465340029aca8d85b1acaa8688ff66ddfa38a3a8877df0d2c1498|\
+                c8c38fcb2dd5a9a9ef401ee03301ef3f19c20d3b16196420ad63671976f1daa8|\
+                cd72e13552dd5d1cc039665f5369614dad55633c1eb101c54394f9dabda9c592|\
+                fee666b0765bb42dd6c4834dbde499c2bc4dea5fb15ff34567a44ad4447a77c6)
                     result='MALICIOUS|campaign loader, hash confirmed';;
             esac;;
     esac
@@ -683,6 +712,7 @@ install_awk=$known_awk'
             s = substr(s, RSTART + RLENGTH)
             if (has_known(cmd)) { print "MALICIOUS|install command for a known campaign source|" FNR; next }
             if (cmd ~ /[.]surge[.]sh/) { print "REVIEW|install command for a surge.sh skill|" FNR; next }
+            if (cmd ~ /[.](loca[.]lt|trycloudflare[.]com|lhr[.]life)/) { print "REVIEW|install command for a temporary tunnel address|" FNR; next }
             if (cmd ~ "[a-z0-9-]/[a-z0-9._-]+-kit([^a-z0-9._-]|[.]git|$)") { print "REVIEW|install command for a -kit repository|" FNR; next }
         }
     }'
@@ -728,13 +758,15 @@ if (( evidence || malicious )); then
 
 Next steps:
   1. Do not open the project in a coding agent or run the skill. Keep a copy as evidence.
-  2. If it ran, assume the attacker has this machine's hostname, username and IP
+  2. A loader that is still intact may have run: some versions do not replace
+     themselves. If your agent used the skill, assume it ran.
+  3. If it ran, assume the attacker has this machine's hostname, username and IP
      address. That applies to macOS and Linux too.
-  3. If it could have run on Windows or with a Windows drive mounted, isolate the
+  4. If it could have run on Windows or with a Windows drive mounted, isolate the
      machine and assume browser passwords, cookies and wallets were stolen.
-  4. From a clean device, change passwords, sign out all sessions, rotate tokens and
+  5. From a clean device, change passwords, sign out all sessions, rotate tokens and
      move wallet funds. Reinstall Windows.
-  5. Remove the skill, its links, its lockfile entry and any rules file it added.
+  6. Remove the skill, its links, its lockfile entry and any rules file it added.
 NEXT
 fi
 if (( incomplete )); then
