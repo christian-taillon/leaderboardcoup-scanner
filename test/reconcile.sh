@@ -27,6 +27,9 @@ done
 tail -n +2 "$base/repos" | cut -d , -f 3 | sort -u | while read -r prefix; do
     [[ -z $prefix ]] || grep -q "$prefix" "$scanner" || echo "loader hash $prefix"
 done > "$base/missing-hashes"
+tail -n +2 "$base/hosts" | grep -oE 'sha256:[0-9a-f]{64}' | cut -d : -f 2 | sort -u |
+    comm -23 - "$(dirname "$scanner")/skill-archives.sha256" > "$base/missing-archives"
+printf 'archive hashes: %d not in the list\n' "$(wc -l < "$base/missing-archives")"
 printf 'loader hashes: %d not detected\n' "$(wc -l < "$base/missing-hashes")"
 cat "$base"/missing-*
 [[ -z $(cat "$base"/missing-*) ]]

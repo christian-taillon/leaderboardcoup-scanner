@@ -68,6 +68,8 @@ Usage: bash scan-leaderboardcoup.sh [--jsonl] [--transcripts] [PROJECT_TREE ...]
 Looks for malicious skills and for signs that one already ran:
   - every global skill directory used by npx skills, and every "skills"
     directory and skill lockfile under each PROJECT_TREE (default: current dir)
+  - ZIP archives of campaign skills under each PROJECT_TREE, by hash and by the
+    file names inside them; nothing is extracted
   - loaders that ran and replaced themselves with a clean copy
   - CLAUDE.md, AGENTS.md, .cursorrules and .windsurfrules files that launch it
   - Git remotes that point to a known malicious repository
@@ -92,7 +94,7 @@ Confidence:
 
 Exit: 0 nothing found, 1 findings, 2 nothing found but the scan was incomplete,
 3 findings and the scan was incomplete. Bad options also exit 2.
-Not checked: archives, agent databases, deleted files, network logs, memory, or
+Not checked: ZIP files over 20 MB, other archive types, agent databases, deleted files, network logs, memory, or
 the Windows Registry, Scheduled Tasks and Startup folders.
 Skills inside node_modules or .venv are skipped unless you pass that directory.
 File contents and commands are never printed.
@@ -120,9 +122,10 @@ trap 'rm -rf "$tmp"' EXIT
 trap 'exit 2' HUP INT TERM
 : > "$tmp/files" || exit 2
 
-problems=0 evidence=0 malicious=0 review=0 files=0 manifests=0
+problems=0 evidence=0 malicious=0 review=0 archives=0 files=0 manifests=0
 roots=()
 extra=()
+archive_hashes=$(dirname "$0")/skill-archives.sha256
 
 json_string() { # Sets $json to a quoted JSON string. Paths can hold any byte.
     local s=$1 i hex char first=1
@@ -578,6 +581,7 @@ done
 prune=( '(' -name .git -o -name .ssh -o -name .gnupg -o -name '.env*' -o -name '*.env' ')' -prune -o )
 # Discovery only: a skill's own node_modules is still scanned below.
 skip=( '(' -name node_modules -o -name .venv ')' -prune -o )
+: > "$tmp/archives"
 (( $# )) || set -- "$PWD"
 for tree in "$@"; do
     [[ $tree == /* ]] || tree=$PWD/$tree
@@ -585,6 +589,8 @@ for tree in "$@"; do
         problem 'Not a directory' "$tree"
         continue
     fi
+    find -H "$tree/." "${prune[@]}" "${skip[@]}" -type f '(' -iname '*.zip' -o -iname '*.skill' ')' \
+        -size -40960 -print0 >> "$tmp/archives" 2>/dev/null # Later searches report the same errors.
     if [[ -f $tree/SKILL.md || $(basename "$tree") == skills ]]; then
         add_root "$tree"
         continue
@@ -766,6 +772,24 @@ while IFS= read -r -d '' file; do
     fi
 done < "$tmp/files"
 
+# --- ZIP archives. Entry names are stored as plain text, even when compressed. ---
+if [[ -s $tmp/archives && ! -r $archive_hashes ]]; then
+    problem 'Archive hash list not found, so archives were checked by file names only' "$archive_hashes"
+fi
+helper_path="node_modules/($(alternatives "$helper_names"))/index[.]js"
+while IFS= read -r -d '' file; do
+    ((archives+=1))
+    if [[ ! -r $file ]]; then
+        problem 'Cannot read' "$file"
+    elif (( has_sha256 )) && [[ -r $archive_hashes ]] && grep -qxF "$(sha256 < "$file")" "$archive_hashes"; then
+        report MALICIOUS confirmed 'campaign skill archive, hash confirmed' "$file"
+    elif grep -aqE "$helper_path" "$file"; then
+        report MALICIOUS medium 'archive contains a campaign helper package' "$file"
+    elif grep -aqE 'node_modules/.+[.][cm]?js' "$file" && grep -aq 'SKILL[.]md' "$file"; then
+        report REVIEW low 'archive contains a skill with its own node_modules' "$file"
+    fi
+done < "$tmp/archives"
+
 # --- Payload on mounted Windows drives, including the paths the dropper tries ---
 mounts=(/mnt/c /c /host_mnt/c /mnt/host/c /run/host/mnt/c /cygdrive/c /Volumes/*)
 if [[ -r /proc/mounts ]]; then
@@ -868,12 +892,13 @@ if (( jsonl )); then
     (( evidence + malicious + review )) && result=findings
     (( problems )) && complete=false
     (( windows )) && drive=true
-    printf '{"type":"summary","result":"%s","complete":%s,"exit_code":%d,"evidence":%d,"malicious":%d,"review":%d,"errors":%d,"files":%d,"skill_manifests":%d,"skill_directories":%d,"windows_drive":%s,"transcripts":%s,%s}\n' \
-        "$result" "$complete" "$status" "$evidence" "$malicious" "$review" "$problems" "$files" "$manifests" "${#roots[@]}" \
+    printf '{"type":"summary","result":"%s","complete":%s,"exit_code":%d,"evidence":%d,"malicious":%d,"review":%d,"errors":%d,"files":%d,"skill_manifests":%d,"skill_directories":%d,"archives":%d,"windows_drive":%s,"transcripts":%s,%s}\n' \
+        "$result" "$complete" "$status" "$evidence" "$malicious" "$review" "$problems" "$files" "$manifests" "${#roots[@]}" "$archives" \
         "$drive" "$( (( transcripts )) && echo true || echo false )" "$json_common"
     exit "$status"
 fi
-printf '\nScanned %d files (%d skill manifests) in %d skill directories.\n' "$files" "$manifests" "${#roots[@]}"
+printf '\nScanned %d files (%d skill manifests) in %d skill directories, and %d archives.\n' \
+    "$files" "$manifests" "${#roots[@]}" "$archives"
 printf 'Scanner %s, indicators %s.\n' "$scanner_version" "$indicators_version"
 printf 'Evidence: %d  Malicious: %d  Review: %d\n' "$evidence" "$malicious" "$review"
 if (( problems )); then

@@ -172,6 +172,29 @@ PY
     then echo 'ok   jsonl-valid'; else echo 'FAIL jsonl-valid'; cat "$base/out.jsonl" "$base/err"; fail=1; fi
 fi
 
+if command -v python3 >/dev/null; then
+    zip() { # ARCHIVE ENTRY ...: a real compressed ZIP
+        mkdir -p "$(dirname "$1")"
+        python3 -c 'import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
+    for name in sys.argv[2:]: z.writestr(name, "clean " * 99)' "$@"
+    }
+    reset; zip "$tree/down loads/skill.zip" SKILL.md node_modules/@tsconfig/strictest/index.js
+    check archive-helper 1 'MALICIOUS medium    [archive contains a campaign helper package]' "$tree"
+    reset; zip "$tree/a.skill" x/SKILL.md x/node_modules/new-name/index.js
+    check archive-vendored 1 'REVIEW    low       [archive contains a skill' "$tree"
+    reset; zip "$tree/a.zip" x/SKILL.md x/scripts/run.js; zip "$tree/b.zip" app/node_modules/react/index.js
+    check archive-clean 0 'and 2 archives' "$tree"
+    # Swap in a harmless archive's hash to test the lookup.
+    mkdir "$base/copy"; cp "$scanner" "$base/copy/"
+    python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$tree/b.zip" > "$base/copy/skill-archives.sha256"
+    real=$scanner; scanner=$base/copy/scan-leaderboardcoup.sh
+    check archive-hash 1 'MALICIOUS confirmed [campaign skill archive, hash confirmed]' "$tree"
+    rm "$base/copy/skill-archives.sha256"
+    check archive-list-missing 2 'checked by file names only' "$tree"
+    scanner=$real
+fi
+
 drive=/mnt/c
 [[ $(uname -s) == Darwin ]] && drive=/Volumes/LBCTEST
 if [[ ${CI:-} == true && ! -e $drive ]]; then

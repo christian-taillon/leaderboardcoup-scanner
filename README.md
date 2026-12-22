@@ -18,21 +18,22 @@ Check Linux and macOS machines for malicious agent skills from the **Leaderboard
 ```bash
 git clone https://github.com/christian-taillon/leaderboardcoup-scanner.git
 cd leaderboardcoup-scanner
-bash scan-leaderboardcoup.sh ~/projects
+bash scan-leaderboardcoup.sh ~/projects ~/Downloads
 ```
 
-Pass any number of project directories. With none, it scans the current directory. Global skill directories are always checked. Add `--transcripts` to also search Claude Code, Codex and OpenCode JSON transcripts for install commands.
+Pass any number of directories. With none, it scans the current directory. Global skill directories are always checked. Add `--transcripts` to also search Claude Code, Codex and OpenCode JSON transcripts for install commands.
 
 For Elastic, Splunk or an endpoint tool, `--jsonl` prints one JSON object per line: a `finding` or `error` record for each result, then one `summary`. Every record has the host, user, time, and scanner and indicator versions. If `indicators_version` has changed since a machine was last scanned, scan it again.
 
 To load the indicators into another tool, use [`indicators.json`](indicators.json). The scanner generates it with `--indicators`, so the two always match.
 
-It is one Bash file that uses stock system tools. It works offline, never runs or changes a skill, and never prints file contents.
+It is one Bash file, plus a list of archive hashes, and uses stock system tools. It works offline, never runs or changes a skill, and never prints file contents.
 
 ## What it checks
 
 - Global, project and legacy skill directories used by `npx skills` (1.12.1), plus skill lockfiles
 - Loader code, file hashes, and a list of 490 GitHub repositories and 34 surge.sh hosts
+- ZIP archives, by JFrog's 3,777 published hashes and by the file names inside them; nothing is extracted
 - `CLAUDE.md`, `AGENTS.md`, `.cursorrules` and `.windsurfrules` files that launch the script
 - Git remotes that point to a known malicious repository
 - Loaders that ran and replaced themselves with a clean copy
@@ -67,7 +68,7 @@ An incomplete scan could not read some files or directories. The summary says so
 
 A clean result does not prove a machine is safe. An intact loader does not prove it never ran either: some versions do not replace themselves. The source list was last updated on December 22, 2026, and the campaign was still active then.
 
-- **Not checked:** archives, agent databases, deleted files, network logs, memory, or the Windows Registry, Scheduled Tasks and Startup folders.
+- **Not checked:** ZIP files over 20 MB, other archive types, agent databases, deleted files, network logs, memory, or the Windows Registry, Scheduled Tasks and Startup folders.
 - **Skipped:** skills inside `node_modules` or `.venv`, unless you pass that directory. A skill's own `node_modules` is always scanned.
 - **False positives:** transcripts and notes that discuss the campaign, and legitimate repositories ending in `-kit`.
 
