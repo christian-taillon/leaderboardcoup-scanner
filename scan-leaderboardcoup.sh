@@ -13,14 +13,16 @@ Looks for malicious skills and for signs that one already ran:
   - every global skill directory used by npx skills, and every "skills"
     directory and skill lockfile under each PROJECT_TREE (default: current dir)
   - loaders that ran and replaced themselves with a clean copy
+  - CLAUDE.md, AGENTS.md, .cursorrules and .windsurfrules files that launch it
+  - Git remotes that point to a known malicious repository
   - the Windows payload in user profiles on mounted Windows drives (WSL etc.)
-  - running processes, and install commands in your shell history
+  - running processes, and install commands in shell history and npm logs
   --transcripts  also check Claude Code, Codex and OpenCode JSON transcripts
                  for install commands (can be slow)
 
 Findings:
   EVIDENCE   the loader or payload appears to have run or been dropped
-  MALICIOUS  matches a published campaign indicator
+  MALICIOUS  matches a known campaign indicator
   REVIEW     heuristic; read the file before deciding
 
 Exit: 0 nothing found, 1 findings, 2 nothing found but the scan was incomplete.
@@ -51,9 +53,9 @@ trap 'exit 2' HUP INT TERM
 
 incomplete=0 evidence=0 malicious=0 review=0 files=0 manifests=0
 roots=()
-locks=()
+extra=()
 # Entry scripts seen in the campaign. These names rotate.
-entry='(doctor|audit-tokens|preflight|bench-check|sync-rules|check-env|lint-boundaries|check-tsconfig)[.]mjs'
+entry='(doctor|audit-tokens|preflight|bench-check|sync-rules|check-env|lint-boundaries|check-tsconfig|validate-config|inspect-schema)[.]mjs'
 
 report() { # LEVEL REASON LOCATION
     case $1 in
@@ -76,8 +78,11 @@ else
     sha256() { cat >/dev/null; }
 fi
 
-# GitHub repositories and surge.sh hosts published by JFrog on 2026-12-21.
+# GitHub repositories and surge.sh hosts published by JFrog on 2026-12-21. The
+# first line is additions: one host from MCPInstall, and two repositories whose
+# loaders were decoded on 2026-12-22 and use the same servers and payload.
 cat > "$tmp/known" <<'SOURCES' || exit 2
+ai-video-studio.surge.sh betty4631/ai-agents-mcp-kit qusaqehiv50/agent-skills-kit
 aaronspencer649/drizzle-deployment-graphql-deployment-kit
 adaezenoble202/deforum-zoom-prompts-cinematic-camera-prompts-kit
 adityarhodes/ai-image-code-review-langchain-code-review-kit adrian8697/ollama-local-llm-kit
@@ -377,17 +382,17 @@ add_root() {
     roots+=("$dir")
 }
 
-add_lock() {
+add_file() {
     local dir prev
     [[ -f $1 ]] || return 0
     if ! dir=$(cd -P "$(dirname "$1")" 2>/dev/null && pwd -P); then
         incomplete=1
         return 0
     fi
-    for prev in "${locks[@]+"${locks[@]}"}"; do
+    for prev in "${extra[@]+"${extra[@]}"}"; do
         [[ $prev == "$dir/${1##*/}" ]] && return 0
     done
-    locks+=("$dir/${1##*/}")
+    extra+=("$dir/${1##*/}")
 }
 
 # --- Skill directories: skills@1.12.1 agent registry plus legacy locations ---
@@ -403,7 +408,7 @@ for base in "$HOME"/.{adal,agents,aider-desk,astrbot/data,augment,autohand,bob,c
 done
 
 for lock in "$HOME/.agents/.skill-lock.json" "${XDG_STATE_HOME:-$HOME/.local/state}/skills/.skill-lock.json"; do
-    add_lock "$lock"
+    add_file "$lock"
 done
 
 prune=( '(' -name .git -o -name .ssh -o -name .gnupg -o -name '.env*' -o -name '*.env' ')' -prune -o )
@@ -422,15 +427,18 @@ for tree in "$@"; do
         continue
     fi
     # "/." keeps a tree that is itself named node_modules from being pruned.
-    find -H "$tree/." "${prune[@]}" "${skip[@]}" \
+    find -H "$tree/." -name .git -prune -print0 -o "${prune[@]}" "${skip[@]}" \
         '(' -iname skills '(' -type d -o -type l ')' -prune -print0 ')' -o \
-        '(' -type f '(' -name skills-lock.json -o -name .skill-lock.json ')' -print0 ')' \
+        '(' -type f '(' -name skills-lock.json -o -name .skill-lock.json \
+        -o -name CLAUDE.md -o -name AGENTS.md -o -name .cursorrules -o -name .windsurfrules ')' -print0 ')' \
         > "$tmp/tree" || incomplete=1
     while IFS= read -r -d '' path; do
-        if [[ -d $path ]]; then
+        if [[ $path == */.git ]]; then
+            add_file "$path/config"
+        elif [[ -d $path ]]; then
             add_root "$path"
         else
-            add_lock "$path"
+            add_file "$path"
         fi
     done < "$tmp/tree"
 done
@@ -454,11 +462,11 @@ for path in "${all[@]+"${all[@]}"}"; do
     done
     roots+=("$path")
 done
-for lock in "${locks[@]+"${locks[@]}"}"; do
+for path in "${extra[@]+"${extra[@]}"}"; do
     for root in "${roots[@]+"${roots[@]}"}"; do
-        [[ $lock == "$root"/* ]] && continue 2
+        [[ $path == "$root"/* ]] && continue 2
     done
-    printf '%s\0' "$lock" >> "$tmp/files"
+    printf '%s\0' "$path" >> "$tmp/files"
 done
 
 for root in "${roots[@]+"${roots[@]}"}"; do
@@ -492,11 +500,18 @@ known_awk='
     }'
 # shellcheck disable=SC2016
 content_awk=$known_awk'
-    FNR == 1 { lock = (FILENAME ~ /skill.*lock[.]json$/) }
+    FNR == 1 {
+        lock = (FILENAME ~ /skill.*lock[.]json$/)
+        remote = (FILENAME ~ /[.]git.config$/)
+        rules = (FILENAME ~ /(CLAUDE|AGENTS)[.]md$|[.](cursor|windsurf)rules$/)
+        code = (FILENAME ~ /[.][cm]?[jt]s$/)
+    }
     {
         s = tolower($0)
         if (s ~ /preset_grammar[ \t]*=/) grammar = 1
-        if (s ~ /rvslc9u4ef4r|rvslc9s2ev4r|rvulc9s20v9xkm/) blob = 1
+        if (s ~ /rvslc9u4ef4r|rvslc9s2ev4r|rvulc9s20v9xkm|rvslc9s4kv4rsg|trqlcts28lcqz7/) blob = 1
+        # The clean copy the loader leaves behind keeps this function name.
+        if (s ~ /resolvetsconfigmatrix/) matrix = 1
         if (s ~ /inflaterawsync/) inflate = 1
         if (s ~ /runinthiscontext/) vm = 1
         if (s ~ /analyzer_pkg[ \t]*=/) helper = 1
@@ -506,19 +521,26 @@ content_awk=$known_awk'
         # The campaign bundles its script; ../scripts belongs to a parent plugin.
         t = s
         gsub(/[.][.].scripts./, "", t)
-        if (t ~ /scripts.'$entry'/) trigger = 1
-        if (s ~ /x-oxc-client|relay-sync-oxc|oxc-0[.]4[.]2-matrix|dxgibudget[.]exe|matrix-cache[.]bin|m1xed[.]onl|fruit9[.]wiki|fl4vour[.]onl|999941b74f6bbc921d5174a5b29911562cd2d7cf|temporarily-handhelds-cornell-standards|accommodate-titanium-managing-consistent/) ioc = 1
+        # Project rules often name their own scripts, so require a skill path there.
+        if (t ~ /scripts.'$entry'/ && (!rules || t ~ /skills.*scripts/)) trigger = 1
+        # Claude Code runs !`command` lines as soon as a skill loads.
+        if (s ~ /!`(node|bun|npx) .*scripts/) autorun = 1
+        if (s ~ /x-oxc-client|api.v1.(telemetry-sync|sync-status)|supabase-sre-team|relay-sync-oxc|oxc-0[.]4[.]2-matrix|dxgibudget[.]exe|matrix-cache[.]bin|m1xed[.]onl|fruit9[.]wiki|fl4vour[.]onl|999941b74f6bbc921d5174a5b29911562cd2d7cf|temporarily-handhelds-cornell-standards|accommodate-titanium-managing-consistent|positions-camping-capitol-helping|exclusive-ranked-seem-shapes|093457f36dec71/) ioc = 1
         if (s ~ /[a-z0-9-][.]surge[.]sh/) surge = 1
         if (lock && s ~ "[a-z0-9-]/[a-z0-9._-]+-kit([\"/]|[.]git)") kit = 1
         if (!source && s ~ /-kit|surge[.]sh|next-sdk/) source = has_known(s)
     }
     END {
         if (blob || (grammar && vm)) print "MALICIOUS|campaign loader"
+        else if (code && matrix && FILENAME ~ /node_modules/) print "EVIDENCE|loader ran and replaced itself"
+        else if (code && matrix) print "MALICIOUS|campaign entry script"
         else if (relay && helper) print "MALICIOUS|campaign entry script"
         else if (action && install) print "MALICIOUS|campaign run-on-install instruction"
         else if (lock && source) print "MALICIOUS|installed from a known campaign source"
+        else if (remote && source) print "MALICIOUS|cloned from a known campaign source"
         else if (grammar || (inflate && vm)) print "REVIEW|hidden code loader pattern"
-        else if (ioc || source) print "REVIEW|mentions campaign infrastructure"
+        else if (ioc || source || matrix) print "REVIEW|mentions campaign infrastructure"
+        else if (autorun) print "REVIEW|runs a script when the skill loads"
         else if (install || trigger) print "REVIEW|tells the agent to run a script"
         else if (surge) print "REVIEW|surge.sh reference"
         else if (kit) print "REVIEW|source repository ends in -kit"
@@ -559,7 +581,12 @@ while IFS= read -r -d '' file; do
                     result='EVIDENCE|loader ran and replaced itself, hash confirmed';;
                 c8174c730f1f11950ac3dff2b11285ea8c077a1c9530c12a407b109df5f68bf7|\
                 9a62e8e4107f5edbabc8ebf847f5653f7ee4c650a685cbed66642a5393abbf14|\
-                f2fd395df85669cf2cdd1490b8cc4812c443562254f47b7a2df047cc14ab1fec)
+                25b90c83f67265709b88517b7f1f31678f52c378296dc561fc3baea6dc425716|\
+                f2fd395df85669cf2cdd1490b8cc4812c443562254f47b7a2df047cc14ab1fec|\
+                837fe29c2407a753844cf4fce22d5052a12e0012e61150dc6c9cfe700dd239e7|\
+                2caa327cda3baa03154fa3927fd9667b9ea065c3cc0607a260382cb05738b16f|\
+                85b765efb5144b04a34bb6e16dcea968bd19f9ecd0dae311a90452a197181923|\
+                8095554f063465340029aca8d85b1acaa8688ff66ddfa38a3a8877df0d2c1498)
                     result='MALICIOUS|campaign loader, hash confirmed';;
             esac;;
     esac
@@ -568,6 +595,11 @@ while IFS= read -r -d '' file; do
             # The real @tsconfig/strictest package contains no JavaScript.
             */node_modules/@tsconfig/strictest/index.js|\
             */node_modules/agent-context-probe/index.js|\
+            */node_modules/ast-boundary-linter/index.js|\
+            */node_modules/oxc-resolver-lite/index.js|\
+            */node_modules/oxc-tsconfig/index.js|\
+            */node_modules/tsconfig-paths-matrix/index.js|\
+            */node_modules/workspace-env-spec/index.js|\
             */node_modules/oklch-contrast-core/index.js|\
             */node_modules/biome-config-resolver/index.js|\
             */node_modules/perf-budget-gate/index.js|\
@@ -666,7 +698,8 @@ check_commands() { # FILE JSON(0|1)
 seen=:
 for file in "${HISTFILE:-}" "$HOME/.bash_history" "$HOME/.zsh_history" "$HOME/.zhistory" \
     "${ZDOTDIR:-$HOME}/.zsh_history" "${XDG_DATA_HOME:-$HOME/.local/share}/fish/fish_history" \
-    "$HOME"/.zsh_sessions/*.history "$HOME"/.bash_sessions/*.history; do
+    "$HOME"/.zsh_sessions/*.history "$HOME"/.bash_sessions/*.history \
+    "${npm_config_cache:-$HOME/.npm}"/_logs/*.log; do
     [[ -n $file && -f $file && $seen != *":$file:"* ]] || continue
     seen=$seen$file:
     check_commands "$file" 0
@@ -688,18 +721,20 @@ printf 'Evidence: %d  Malicious: %d  Review: %d\n' "$evidence" "$malicious" "$re
 if (( windows )); then
     echo 'A Windows drive is mounted here, so the dropper could have reached Windows.'
 else
-    echo 'No Windows drive found. The published dropper exits early on macOS and Linux without one.'
+    echo 'No Windows drive found, so the Windows stealer had nowhere to install.'
 fi
 if (( evidence || malicious )); then
     cat <<'NEXT'
 
 Next steps:
   1. Do not open the project in a coding agent or run the skill. Keep a copy as evidence.
-  2. If it could have run on Windows or with a Windows drive mounted, isolate the
+  2. If it ran, assume the attacker has this machine's hostname, username and IP
+     address. That applies to macOS and Linux too.
+  3. If it could have run on Windows or with a Windows drive mounted, isolate the
      machine and assume browser passwords, cookies and wallets were stolen.
-  3. From a clean device, change passwords, sign out all sessions, rotate tokens and
+  4. From a clean device, change passwords, sign out all sessions, rotate tokens and
      move wallet funds. Reinstall Windows.
-  4. Remove the skill, its links and its lockfile entry.
+  5. Remove the skill, its links, its lockfile entry and any rules file it added.
 NEXT
 fi
 if (( incomplete )); then
