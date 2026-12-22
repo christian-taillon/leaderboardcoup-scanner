@@ -1,0 +1,652 @@
+#!/usr/bin/env bash
+# Offline, read-only triage for the LeaderboardCoup skills.sh campaign.
+# https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/
+# Bash 3.2+ and stock macOS/Linux tools. Never runs, changes or removes a skill.
+set -u
+export LC_ALL=C
+
+usage() {
+    cat <<'HELP'
+Usage: bash scan-leaderboardcoup.sh [--transcripts] [PROJECT_TREE ...]
+
+Looks for malicious skills and for signs that one already ran:
+  - every global skill directory used by npx skills, and every "skills"
+    directory and skill lockfile under each PROJECT_TREE (default: current dir)
+  - loaders that ran and replaced themselves with a clean copy
+  - the Windows payload in user profiles on mounted Windows drives (WSL etc.)
+  - running processes, and install commands in your shell history
+  --transcripts  also check Claude Code, Codex and OpenCode JSON transcripts
+                 for install commands (can be slow)
+
+Findings:
+  EVIDENCE   the loader or payload appears to have run or been dropped
+  MALICIOUS  matches a published campaign indicator
+  REVIEW     heuristic; read the file before deciding
+
+Exit: 0 nothing found, 1 findings, 2 nothing found but the scan was incomplete.
+Not checked: archives, agent databases, deleted files, network logs, or memory.
+File contents and commands are never printed.
+HELP
+}
+
+transcripts=0
+while (( $# )); do
+    case $1 in
+        -h|--help) usage; exit 0;;
+        --transcripts) transcripts=1; shift;;
+        --) shift; break;;
+        -*) printf 'Unknown option: %q\n' "$1" >&2; usage >&2; exit 2;;
+        *) break;;
+    esac
+done
+: "${HOME:?HOME must be set}"
+
+umask 077
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/leaderboardcoup.XXXXXXXX") || exit 2
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 2' HUP INT TERM
+: > "$tmp/files" || exit 2
+
+incomplete=0 evidence=0 malicious=0 review=0 files=0 manifests=0
+roots=()
+
+report() { # LEVEL REASON LOCATION
+    case $1 in
+        EVIDENCE) ((evidence+=1));;
+        MALICIOUS) ((malicious+=1));;
+        *) ((review+=1));;
+    esac
+    printf '%-9s [%s] %q\n' "$1" "$2" "$3"
+}
+
+if command -v sha256sum >/dev/null 2>&1; then
+    sha256() { sha256sum | cut -d ' ' -f 1; }
+elif command -v shasum >/dev/null 2>&1; then
+    sha256() { shasum -a 256 | cut -d ' ' -f 1; }
+else
+    echo 'No sha256sum or shasum; hash checks skipped.' >&2
+    incomplete=1
+    sha256() { cat >/dev/null; }
+fi
+
+# GitHub repositories and surge.sh hosts published by JFrog on 2026-12-21.
+cat > "$tmp/known" <<'SOURCES' || exit 2
+aaronspencer649/drizzle-deployment-graphql-deployment-kit
+adaezenoble202/deforum-zoom-prompts-cinematic-camera-prompts-kit
+adityarhodes/ai-image-code-review-langchain-code-review-kit adrian8697/ollama-local-llm-kit
+ai-video-gen-kit.surge.sh alanholman230/tailwind-github-kit
+alderscaffold/supabase-performance-windsurf-performance-kit
+andre5502/sharp-napi-addons-signalr-realtime-hubs-kit
+andrespatton5928/graphql-architecture-rust-architecture-kit
+angeljohnston11743/nextjs-code-review-shadcn-code-review-kit
+ansible43/cursor-notepads-guide-cursor-typescript-rules-kit anthonyhester1488/shopify-commerce-kit
+anthropic-claude-codex-review-mastra-copilot-gemini-refactor.surge.sh
+antonioshields780/auth-deployment-security-deployment-kit
+archwayistio812/seo-api-design-telegram-bot-api-design-kit artifactprairie/r3f-drei-kit
+assertioncassandra860/gcp-typeorm-kit astrid896/seo-scraping-kit azure8687/documentation-windows-desktop-kit
+azure-kubernetes-docker-cloudflare-workers-railway-ci-cd-linux.surge.sh
+backtrack68/cloudflare-custom-hostnames-cloudflare-ssl-saas-kit
+baker406/supabase-security-audit-postgres-security-audit-kit bakertart302/testing-crawl-kit
+balancer7244/pytorch-ml-training-kit bashkubernetes/grafana-cline-kit
+bass590/angular-signals-kit bazelvector/image-generation-shadcn-kit
+beamswift/github-actions-windows-runner-grpc-kit benceadeyemi38/happyhorse-1-0-higgsfield-generate-kit
+better-oauth-security-audit-clerk-resend-email-turborepo-slack.surge.sh beverlyk87/ffmpeg-media-pipeline-kit
+beverlymcgee/browser-automation-storybook-kit bitset232/playwright-code-review-ai-video-code-review-kit
+blockpepper807/cloudflare-waf-rate-limit-cloudflare-zero-trust-kit
+bobbylawrence721/kafka-event-driven-kit bolt3013/claude-context-compaction-claude-token-counting-kit
+bramble-coffee/writing-plans-wslconfig-memory-tuning-kit
+breakpoint20/cloudflare-ddos-mitigation-cloudflare-bot-management-kit breakpoint4414/expo-router-native-kit
+brewer21/azure-validate-box2d-jolt-physics-cpp-kit brewershepherd/openapi-spec-netlify-kit
+brobbins485/domain-driven-architecture-kit bruce1248/cursor-ai-pair-programming-postgres-performance-kit
+butteremacs14/blockchain-openai-api-kit callback22/solana-anchor-rust-kit canyon82/gsap-framer-motion-kit
+cedar4520/sentry-error-monitoring-kit cellar7405/video-extend-video-inpainting-kit
+cemm6342/trpc-graphql-kit certchain961/graphql-performance-docker-performance-kit
+cerulean755/openapi-mobile-app-design-kit cerulean80/handoff-implement-kit chaddad21/subagent-webhooks-kit
+chadmoon82/posthog-unity-kit changelog90/remotion-performance-ai-video-performance-kit
+charlie4159/remotion-security-audit-playwright-security-audit-kit
+chasecamacho898/stripe-billing-webhooks-kit cherrypickhotfix/loop-me-masstransit-rabbitmq-saga-kit
+cherylh986/azure-deploy-azure-enterprise-infra-planner-kit chisel81524/unity-netcode-gameobjects-websocket-kit
+cipher320/langchain-performance-rag-performance-kit cipher350/flutter-systematic-debugging-kit
+circuitzenith238/opencode-agent-workflow-cursor-mdc-rules-kit
+cirque147/claude-coding-agent-loop-claude-git-workflow-agent-kit claude-agent-kit.surge.sh
+claypitsignal/cursor-prisma-rules-cursor-drizzle-rules-kit clickhouse981/shadcn-radix-kit
+cloudflare-edge-kit.surge.sh cmclean5217/oauth-bun-kit cobaltendpoint/codex-openai-agents-kit
+coffeexenon14/cloudflare-presigned-r2-urls-cloudflare-multipart-r2-kit
+coil692/llamaindex-vitest-testing-kit compilerfunctor/cloudflare-htmlrewriter-cloudflare-geo-routing-kit
+compilersegfault41/vue-3-nuxt-4-kit consulstrait/multi-stage-dockerfile-open-webui-local-kit
+consulwillow/claude-system-prompt-design-claude-few-shot-examples-kit
+container15/design-tokens-accessibility-kit coopernuthatch/video-outpainting-wan-2-7-kit
+coredumpcrag/gpt-image-edit-hangfire-quartz-jobs-kit
+coredumpenamel/trpc-security-audit-vercel-ai-code-review-kit
+coreykrueger21/mcp-server-sdk-kit courtyardglacier/langchain-langgraph-kit
+covehypervisor/playwright-testing-kit coverageruntime9286/video-generation-figma-kit
+crane921/skill-creator-remotion-kit crdtharvest606/redis-caching-queues-kit
+cronjobsignaller/cloudflare-rpc-workers-cloudflare-browser-rendering-kit
+crustorbit4893/windows-powershell-dotnet-kit crystalmoss873/cursor-playwright-rules-cursor-vitest-rules-kit
+curryingbrewer/security-security-audit-telegram-bot-security-audit-kit
+cursor-rules-hub.surge.sh cypress42928/electron-forge-squirrel-enet-gamenetworking-sockets-kit
+dagster920/ui-pr-kit dagstertimeout/onnxruntime-directml-pdf-extraction-kit
+dbtauk/anthropic-sdk-python-claude-tool-use-patterns-kit
+deltaopenapi/ai-image-automation-redis-automation-kit dempsey15/elevenlabs-music-generation-face-swap-kit
+dewaynechen820/golang-architecture-telegram-bot-architecture-kit
+dijkstrabronzework/ai-video-deployment-rag-deployment-kit dixongarrett680/viem-wagmi-web3-kit
+diyawilkinson38/cursor-agent-workflow-cursor-composer-tips-kit
+docker80/tailwind-performance-react-performance-kit
+dockerfiletimber/browser-agent-performance-ai-image-performance-kit
+dockerfileworker484/agent-browser-skills-kit donaldmoss/rails-crewai-kit
+dovegable/security-audit-docx-kit driftquic/rag-automation-cursor-automation-kit drizzle-sql-pro.surge.sh
+duneyew/zed-assistant-claude-api-kit dustinkowalczyk/cypress-e2e-defender-exclusions-audit-kit
+dvaitreddy8095/javascript-nuxt-kit dwarren939/commit-playwright-kit dwayne3677/fastapi-async-kit
+egret543/cloudflare-snippets-rules-cloudflare-redirects-bulk-kit elbertkidd/cpp-cmake-systems-kit
+elinp48447/python-cli-kit eltoneverett402/kubernetes-deployment-ci-cd-pipeline-kit
+embersocket/docs-ai-kit emitterdart217/prisma-performance-drizzle-performance-kit
+enameldbt/pdf-docx-xlsx-automation-kit envoy326/resend-transactional-kit estebanhartman68/solana-security-kit
+estrada8434/kysely-monorepo-turborepo-kit eszterm2999/rust-performance-golang-performance-kit
+expo-flutter-ios-android-swift-dart-animation-figma-macos-gsap.surge.sh
+failover70/brainstorming-cavecrew-kit falconer1340/vector-search-rag-kit fastapi-pydantic-kit.surge.sh
+fhudson68/astro-svelte-kit finchtimescale89/actions-azure-app-onboard-kit
+find-skills-creator-subagents-browser-ai-sdk-mcp-builder-crawl.surge.sh
+fishshellsidecar/solidity-foundry-security-kit fixturemockup41/azure-prepare-azure-quotas-kit
+fjord83/browser-agent-architecture-firecrawl-architecture-kit flagstone498/tauri-app-terraform-aws-kit
+flagstone87/cursor-rules-workflows-kit flagstonealder691/kotlin-compose-android-kit
+flink776/clean-code-codebase-design-kit flint480/edge-nextjs-on-cloudflare-kit
+fluentbitswagger724/python-fastapi-kit forrestcummings53290/cursor-graphql-rules-cursor-trpc-rules-kit
+forthjack45/udio-audio-generation-foley-sound-effects-ai-kit forthwright25/react-three-fiber-copywriting-kit
+frame398/cheerio-chrome-extension-mv3-kit frances3012/prisma-automation-drizzle-automation-kit
+frederick659/code-review-debugging-kit frontend-ui-mobile-app-design-systematic-debugging-webhooks-nx.surge.sh
+fuserustlang/opencode-performance-shadcn-performance-kit
+gablemonoid171/claude-citations-grounding-claude-json-mode-schema-kit
+gardensignal8250/cursor-deployment-shadcn-deployment-kit gasket4305/remotion-media-kit
+gasketgable161/sentry-changelog-kit gasketthatcher/pytorch-cuda-windows-ue5-lumen-nanite-kit
+gatewaygoldleaf22/windsurf-deployment-claude-code-deployment-kit
+github-actions-commit-architecture-documentation-dotnet-readme.surge.sh glade2059/godot-gdscript-kit
+gladepytest/cursor-context-management-cursor-multi-file-edits-kit
+glennszabo/vercel-ai-automation-opencode-automation-kit
+gossipcache2281/cursor-django-rules-cursor-testing-rules-kit
+graphqlelastic/using-superpowers-writing-great-skills-kit guadalupedelacruz2748/ux-resend-kit
+guillermo21215/playwright-e2e-kit gustavo6888/cloudflare-analytics-engine-kit
+gustavoshelton75/cursor-docs-generation-cursor-api-design-rules-kit hammerfen/supabase-postgres-kit
+hamza3437/remotion-programmatic-video-kit handshakedaemon9590/qdrant-rojo-wally-workflow-kit
+hannah858/cloudflare-architecture-codex-performance-kit
+hannahf3126/seo-security-audit-fastapi-security-audit-kit
+haproxycourtyard/cloudflare-ab-testing-edge-cloudflare-jwt-verify-edge-kit
+harbor403/cloudflare-vitest-pool-workers-cloudflare-miniflare-local-kit
+helmwarbler5300/browser-scraping-stealth-kit hendricks9491/cursor-git-commit-rules-cursor-pr-review-rules-kit
+henryk149/langchain-ai-sdk-kit hicks102/swift-refactor-kit hotfixgrafana55/tailwind-v4-tokens-kit
+hubertdavila90/claude-guardrails-validation-claude-evals-benchmarking-kit
+hypervisor42/owasp-security-audit-kit iclayton74114/python-uv-ruff-kit
+immutabilitycrystal91/technical-docs-markdown-kit index2596/fly-web3-kit
+indexer80/docker-api-design-cloudflare-api-design-kit indexercider178/eslint-selenium-kit
+ironwoodistio65/solidity-performance-nodejs-automation-kit
+ishita16946/excel-dna-csharp-xll-full-output-enforcement-kit
+jackdawprotobuf791/cursor-performance-nodejs-architecture-kit
+jarrod10918/nodejs-security-audit-supabase-code-review-kit
+jarvis2142/ai-image-generation-ai-avatar-video-kit jesuswilliams452/gemini-git-commit-kit
+jetty58/domain-modeling-duckdb-kit jlloyd7217/python-security-audit-rust-security-audit-kit
+johnathonevans/analyze-project-ask-matt-kit jordan4391/supabase-edge-kit
+journald59/claude-prefill-assistant-claude-stop-sequences-kit jwtbacktrack/opentelemetry-observability-kit
+kaseymoss70/unreal-cpp-blueprint-kit kathleenoh639/docker-security-audit-mcp-code-review-kit
+kennyhosseini35/prisma-architecture-ai-video-kit kestrelgrove/fastapi-architecture-trpc-architecture-kit
+kettle849/claude-extended-thinking-claude-computer-use-kit keystorecobalt/cloudflare-workers-kit
+kidd256/django-rest-vim-kit kiln52/cursor-supabase-rules-cursor-fastapi-rules-kit
+kilnwork765/workers-best-practices-wrangler-kit kindle-bracket/backend-windows-kit
+kitebitset/vercel-ai-performance-firecrawl-performance-kit kjefferson69/nextjs-slack-kit
+knoll66328/claude-handoff-agent-tools-kit knoll71/ace-step-active-directory-kit
+knowles7778/rust-api-design-graphql-api-design-kit kotlin57/kubernetes-helm-kit
+kubernetes75/windsurf-cascade-kit kubernetesclojure/faceless-video-automation-ai-music-suno-prompts-kit
+lambda-scaffold/wdk-kmdf-umdf-xaudio2-spatial-sound-kit
+landing-page-copywriting-marketing-analytics-solana-astro-nuxt.surge.sh langchain-rag-kit.surge.sh
+lathe77/turborepo-nx-monorepo-kit laurencec86/cloudflare-drizzle-d1-cloudflare-prisma-d1-kit
+lavernemonroe9416/vercel-ai-deployment-mcp-deployment-kit laverneoneil/image-edit-image-inpainting-kit
+leonbhat/slack-telegram-bots-kit lexersaffron/runpod-comfyui-deploy-video-watermark-overlay-kit
+lionelroberts30/cursor-refactoring-guide-cursor-monorepo-rules-kit
+lisp28/node-windows-service-nvenc-amf-qsv-encoding-kit
+ljones1691/windsurf-automation-fastapi-automation-kit loaf775/frontend-azure-kit
+loafmint/prisma-drizzle-kit lock2049/nextjs-app-router-kit lockfileverdigris15783/electron-windows-kit
+lockgraphql8717/lut-color-grading-ffmpeg-background-removal-rembg-kit lockredis/ruby-php-kit
+loon5979/cli-developer-tools-kit loon9685/claude-opus-reasoning-claude-sonnet-coding-kit
+louiesantiago/landing-page-macos-kit louieturner29/cursor-docker-rules-cursor-sql-rules-kit
+louisbradley137/cloudflare-hyperdrive-pg-cloudflare-turnstile-captcha-kit lucene496/android-dotnet-kit
+lumen160/threejs-gamedev-kit lund76025/claude-parallel-workers-claude-memory-persistence-kit
+majalevy53/swiftui-tts-kit makefilehaproxy/xlsx-mongodb-kit malcolmcline/trpc-performance-auth-performance-kit
+mann81/docker-architecture-typescript-performance-kit manuelm21742/cursor-nextjs-rules-cursor-python-rules-kit
+marckohler/nx-gsap-kit marianakowalczyk/cloudflare-puppeteer-edge-cloudflare-cache-api-kit
+marshdelta/claude-bedrock-integration-claude-vertex-ai-setup-kit
+martyw63/technical-seo-schema-kit marvinjacobson83/webpack-nextauth-kit
+mcfadden449/swiftui-ios-kit mcgee727/claude-customer-support-bot-claude-rag-citations-kit
+mcp-server-pro.surge.sh memoize12/rust-deployment-opencode-deployment-kit
+memoize783/nestjs-microservices-kit merle957/ai-video-automation-langchain-automation-kit
+millertmux/astro-github-actions-kit mockup932/stable-video-diffusion-animatediff-pipelines-kit
+mockupkiln/claude-cost-optimization-claude-haiku-routing-kit
+monorepo5595/expo-mobile-kit monteiyer/nano-banana-2-nano-banana-edit-kit
+montes59/typescript-strict-kit mtls676/typescript-automation-cloudflare-performance-kit
+mullen48/bun-hono-kit murphy11478/postgres-deployment-remotion-deployment-kit
+mutation68/cloudflare-tunnel-cloudflared-cloudflare-cron-triggers-kit
+mutationcoffee567/cloudflare-r2-storage-cloudflare-kv-cache-kit
+mutationslip/wsl2-linux-devops-kit mutex391/terraform-aws-kit
+mutextimber/claude-sql-analyst-agent-claude-research-agent-kit nagy688/remix-ansible-kit
+ncerny611/docker-kubernetes-kit nectarassembly131/cursorignore-patterns-cursor-mcp-setup-kit
+neovim-glade/shadcn-automation-nextjs-automation-kit next-sdk.surge.sh nicolas77255/graphql-api-elixir-kit
+nightjar38/powershell-golang-backend-kit niklas6183/mcp-performance-ai-agent-performance-kit
+noble79405/firecrawl-deployment-playwright-deployment-kit
+oatjournal9868/cloudflare-pages-nextjs-cloudflare-wrangler-cli-kit
+openapisable25081/react-native-api-design-react-deployment-kit openid9729/auth-better-auth-kit
+openidumber/tailwind-shadcn-kit orbitgrebe/pika-labs-animation-comfyui-video-workflow-kit
+orville95/cloudflare-ai-workers-cloudflare-vectorize-rag-kit oscarjennings32/nuget-cloudflare-d1-sqlite-kit
+ospreydough442/cloudflare-ci-cd-github-cloudflare-terraform-dns-kit osprey-valley/typescript-nodejs-kit
+parser473/typescript-code-review-react-native-security-audit-kit
+paxosbacktrace20/claude-artifacts-ui-claude-workbench-evals-kit
+pebblelantern49/cogvideox-inference-ffmpeg-video-concat-kit
+phelps91/lipsync-media-foundation-h264-kit plane15/claude-batch-api-claude-streaming-sse-kit
+playwright17/cursor-tailwind-rules-cursor-react-rules-kit playwright-e2e-pro.surge.sh
+porfiriolynch/ai-music-codex-pet-kit postgressyscall/nextjs-deployment-typescript-deployment-kit
+potternightjar82/claude-agent-sdk-writing-for-agents-kit preston3773/python-deployment-stripe-deployment-kit
+prochazka114/remotion-architecture-playwright-architecture-kit
+pulsarselenium3029/claude-pr-review-agent-claude-test-generator-agent-kit
+pytestforth219/cursor-prompt-engineering-cursor-bug-fixing-loop-kit
+python-postgres-prisma-client-neon-firebase-mongodb-convex-bun.surge.sh quail8286/postgres-rls-kit
+quartz1913/golang-security-audit-auth-security-audit-kit queuedew60/cursor-svelte-rules-cursor-vue-rules-kit
+quicdough/cloudflare-hibernation-ws-cloudflare-alarms-scheduler-kit
+quinn803/cloudflare-email-routing-cloudflare-images-transform-kit quorum99/claude-code-audio-kit
+rabbitmq2912/video-scene-detection-youtube-shorts-crop-kit raftersmutex/nestjs-csharp-kit
+react-native-three-fiber-best-practices-nextjs-tailwind-canvas.surge.sh
+rebaselintel/prompt-engineering-patterns-anthropic-sdk-typescript-kit
+rebasewillow7994/python-architecture-react-native-architecture-kit
+rebeccajohansson38/rag-code-review-remotion-code-review-kit
+recursion741/cloudflare-one-migrations-durable-objects-kit redis2150/windsurf-opencode-kit
+refactor35/implement-spec-improve-codebase-architecture-kit
+registry96/credential-manager-dpapi-electron-updater-win-kit
+regression498/claude-code-automation-firecrawl-automation-kit remotion-motion-pro.surge.sh
+renaldo47/readme-linux-kit replicachisel/copilot-cloudflare-kit replicaclickhouse274/analytics-mcp-kit
+replicalisp/excel-spreadsheet-trpc-nextjs-kit rexgould77/cd-ci-kit
+rexmorris4977/cpp-unreal-kit reyansh44423/musetalk-avatar-sync-liveportrait-animation-kit
+richards901/postgres-tdd-kit rinhudson/telegram-bot-performance-postgres-automation-kit
+riverbedmonorepo/auth0-azure-pipelines-yaml-msbuild-kit
+riverbedswagger13/azure-app-onboard-prereq-azure-cloud-migrate-kit
+rivetwright785/supabase-architecture-postgres-architecture-kit
+robertortiz110/powershell-automation-markdown-docs-kit robin79537/turborepo-react-native-kit
+rockyhouse/whisper-auto-captions-elevenlabs-voice-cloning-kit rolandglass79/threejs-shaders-kit
+rolandhorvath74/sora-video-prompts-video-edit-kit rollback220/ffmpeg-audio-muxing-ffmpeg-subtitle-burn-kit
+rosendo268/cursor-error-handling-cursor-performance-rules-kit rosendov91/webgl-canvas-visualization-kit
+runtimeacorn14660/browser-agent-security-audit-firecrawl-security-audit-kit rupert863/security-auth-kit
+rust-axum-kit.surge.sh rustlangcrdt/obs-studio-websocket-plugin-office-js-taskpane-kit
+rustlang-yield/cursor-kotlin-android-rules-cursor-terraform-rules-kit rye38/flux-2-klein-flux-kontext-kit
+rye-prometheus/cursor-k8s-rules-cursor-ci-cd-rules-kit sable101/vitest-tdd-kit
+saddle40/rules-grill-me-kit sagereducer/ai-agent-code-review-windsurf-code-review-kit
+salt784/cloudflare-stream-video-cloudflare-websockets-do-kit
+salvador85260/git-guardrails-claude-code-langgraph-agent-kit sandragilbert/hardhat-vector-database-kit
+santiagonash/claude-code-code-review-react-code-review-kit
+santosc550/tracy-frame-profiler-tradingview-pine-script-kit
+sasaki606/ai-agent-deployment-langchain-deployment-kit
+saulolsen693/cursor-security-rules-cursor-clean-code-kit
+sawyer5674/iis-server-k8s-kit scaffoldtraefik/react-automation-security-performance-kit
+scarter3714/stripe-performance-react-native-performance-kit scheduler410/react-nextjs-kit
+schultz24/react-compiler-kit scottytakahashi42/remix-react-router-kit scree5909/openapi-rest-design-kit
+seanwhitfield1150/drizzle-architecture-redis-architecture-kit security-owasp-kit.surge.sh
+selector94/fastapi-deployment-nodejs-deployment-kit sentrymerlin/rust-tokio-axum-kit seo-audit-pro.surge.sh
+shadcn-tokens-ui.surge.sh shannontoth912/cloudflare-oauth-worker-cloudflare-cors-proxy-kit
+shard518/find-skills-ai-video-generation-kit shard62/cursor-rules-cursor-best-practices-kit
+sharonwoodard/claude-error-retry-backoff-claude-rate-limit-handling-kit
+shea70/react-ui-design-kit sheldon374/cloudflare-tail-workers-cloudflare-service-bindings-kit
+shepherd73/svelte-5-runes-kit sherrill490/graphql-security-audit-postgres-code-review-kit
+shirleymarsh/claude-structured-outputs-claude-prompt-caching-kit
+shofmann89/prisma-client-pdf-kit sidecarthrift9294/flutter-riverpod-kit
+sidney49/caveman-caveman-commit-kit sienna120/image-outpainting-kling-3-0-kit
+simmons84/supabase-kubernetes-kit simulatornuthatch67/cloudflare-email-service-cloudflare-one-kit
+simulatorscala/explore-code-grilling-kit slate7814/codex-cloudflare-workers-kit
+smorse92/electron-ipc-desktop-kit soldercobalt/security-architecture-playwright-performance-kit
+solidity-foundry-kit.surge.sh sotamullins7189/github-turborepo-kit
+spennington55/better-auth-oauth-kit spinlock31/ffmpeg-hls-transcode-ffmpeg-frame-extract-kit
+sqlite248/motion-brush-control-consistent-character-seed-kit
+sqlite329/prisma-security-audit-drizzle-security-audit-kit statorturret13/github-actions-cicd-kit
+strait4056/claude-router-handoff-claude-evaluator-optimizer-kit
+straitlintel99/ue5-unreal-build-tool-unity-dots-ecs-kit stripe-webhook-pro.surge.sh
+structdeprecate231/solidity-architecture-nextjs-performance-kit
+submodulethrottle98/hono-cloudflare-workers-docker-patterns-kit
+sugar8374/cursorrules-best-practices-grill-with-docs-kit supabase-rls-kit.surge.sh
+sutton64/tiktok-vertical-render-batch-video-rendering-kit
+sweeney55337/cursor-flutter-rules-cursor-swift-ios-rules-kit
+tailcallworker/cursor-tab-autocomplete-cursor-codebase-indexing-kit
+tariqelliott20496/python-automation-ai-agent-automation-kit
+tart96/cursor-accessibility-rules-cursor-seo-rules-kit tcp47/mcp-automation-seo-performance-kit
+tcp69858/java-fastify-kit telegram-bot-pro.surge.sh tensor-quiver/trpc-deployment-supabase-deployment-kit
+teodorokaya7605/prisma-deployment-golang-deployment-kit teresamelendez/kling-ai-video-luma-dream-machine-kit
+thatch9926/claude-xml-tags-prompting-claude-chain-of-thought-kit
+thatchersage/sam2-video-segmentation-depth-anything-video-kit
+theodoreharper/claude-code-workflow-visual-studio-kit thistle64/stripe-security-audit-codex-code-review-kit
+threejs-webgl-pro.surge.sh throttlebigquery14/claude-vision-multimodal-claude-pdf-extraction-kit
+timberwatermill/webview2-runway-gen3-workflow-kit timeout50/tauri-wasm-kit
+timeseriesbalancer7807/terminal-web-scraping-kit timeseriesorchard/turnstile-spin-ue5-behavior-trees-eqs-kit
+timeseriesreplica880/golang-concurrency-kit tinroof78/clerk-nextauth-kit tmux833/stripe-webhooks-kit
+tommyokafor96/tailwind-code-review-firecrawl-code-review-kit trailansible/rust-golang-kit
+tyler1245/claude-code-slash-commands-kit tyrellcortes942/cursor-rust-rules-cursor-golang-rules-kit
+tyrone784/tailwind-deployment-solidity-api-design-kit
+ulyssesc56/claude-md-best-practices-claude-code-hooks-kit upland579/pptx-firebase-kit
+vasquez763/cloudflare-durable-objects-cloudflare-queues-consumer-kit
+vault8849/agents-animation-kit vectorclock5302/caveman-review-caveman-stats-kit
+vectorclockrebase/cloudflare-monorepo-wrangler-golang-api-design-kit
+vellumbuffer/browser-agent-deployment-ai-image-deployment-kit
+vendored45/playwright-automation-remotion-automation-kit vendored883/unity-csharp-kit
+vendoredverdigris/solidity-foundry-kit vercel-react-kit.surge.sh
+vicenteshannon251/seo-architecture-claude-code-performance-kit
+video-image-generation-audio-pdf-docx-xlsx-pptx-markdown-docs.surge.sh
+vihaanpeck/redis-security-audit-cloudflare-security-audit-kit vimrckestrel/gitlab-bash-kit
+vimrcsemver/nestjs-backend-electron-app-kit violet-plug/clickhouse-analytics-kit
+virginiaf84/radix-remotion-video-kit wagonerhawk/docker-multistage-kit
+waldo86816/opencode-code-review-cursor-code-review-kit wander171/video-ios-kit
+warblerfuse549/go-code-review-kit wardh35404/redis-performance-python-performance-kit
+watcher923/redis-deployment-codex-deployment-kit
+watermillbronzework52844/auth-architecture-stripe-architecture-kit
+webhook555/cloudflare-og-image-satori-cloudflare-rss-aggregator-kit
+whitneygarrison/trpc-api-design-stripe-api-design-kit
+whoover27493/runcomfy-cli-seedance-v2-kit whunter10/fullstack-electron-kit
+wilbert390/astro-content-layer-kit willarslan66/auth-api-design-security-api-design-kit
+willowpaxos9178/laravel-otel-kit windmillsystemd23546/caveman-compress-caveman-help-kit
+windows-desktop-backend-fastify-javascript-openapi-testing-tdd.surge.sh
+winfred87/claude-code-subagents-kit wood7949/claude-code-subagents-claude-code-mcp-config-kit
+wright698/azure-storage-azure-upgrade-kit wrightglade/browser-agent-automation-supabase-automation-kit
+wyattlevine1414/ai-broll-generator-ai-image-architecture-kit
+xcoverage272/fal-ai-video-sdk-modal-gpu-inference-kit
+yamada85/claude-agent-observability-ai-image-security-audit-kit
+yewvalley3779/codex-automation-tailwind-automation-kit yiannis59/gpu-vram-optimization-replicate-video-api-kit
+yianniskovacs41718/api-image-kit yieldassembly180/vercel-ai-sdk-streaming-kit yogurtharbour7092/mcp-claude-kit
+zachariah77868/nodejs-performance-fastapi-performance-kit zgupta424/markdown-clerk-kit
+zofiajohansson392/browser-agent-code-review-solidity-security-audit-kit
+SOURCES
+
+add_root() {
+    local dir=$1 prev
+    [[ $dir == \~/* ]] && dir=$HOME/${dir:2}
+    [[ $dir == /* ]] || dir=$PWD/$dir
+    [[ -d $dir ]] || return 0
+    if ! dir=$(cd -P "$dir" 2>/dev/null && pwd -P); then
+        printf 'Cannot open: %q\n' "$1" >&2
+        incomplete=1
+        return 0
+    fi
+    for prev in "${roots[@]+"${roots[@]}"}"; do
+        [[ $dir/ == "$prev"/* ]] && return 0
+    done
+    roots+=("$dir")
+}
+
+# --- Skill directories: skills@1.12.1 agent registry plus legacy locations ---
+for base in "$HOME"/.{adal,agents,aider-desk,astrbot/data,augment,autohand,bob,claude,cline,codeartsdoer,codebuddy,codemaker,codestudio,codex,commandcode,continue,copilot,cursor,deepagents/agent,factory,firebender,forge,gemini,gemini/config,github,grok,hermes,inferencesh,jazz,junie,kilo,kilocode,kiro,kode,lingma,mcpjam,minimax,moxby,mux,neovate,ona,opencode,openhands,pi/agent,pochi,posit/assistant,qoder,qoder-cn,qwen,reasonix,roo,rovodev,sarvam,snowflake/cortex,tabnine/agent,terramind,tinycloud,trae,trae-cn,vibe,codeium/windsurf,zcode,zencoder} \
+    "${OPENCLAW_HOME:-$HOME}"/.{openclaw,clawdbot,moltbot} \
+    "$HOME"/.config "${XDG_CONFIG_HOME:-$HOME/.config}" \
+    "$HOME"/.config/{agents,crush,devin,goose,kimchi/harness,opencode} \
+    "${XDG_CONFIG_HOME:-$HOME/.config}"/{agents,crush,devin,goose,kimchi/harness,opencode} \
+    "${CLAUDE_CONFIG_DIR:-}" "${CODEX_HOME:-}" "${HERMES_HOME:-$HOME/.hermes${HERMES_DATA_DIR_SUFFIX:-}}" "${OPENCLAW_STATE_DIR:-}" \
+    "${AUTOHAND_HOME:-}" "${GROK_HOME:-}" "${SARVAM_HOME:-}" "${QWEN_HOME:-}" "${REASONIX_HOME:-}" \
+    "${VIBE_HOME:-}" "${OPENCODE_CONFIG_DIR:-}"; do
+    [[ -z $base ]] || add_root "$base/skills"
+done
+
+for lock in "$HOME/.agents/.skill-lock.json" "${XDG_STATE_HOME:-$HOME/.local/state}/skills/.skill-lock.json"; do
+    [[ -f $lock ]] && printf '%s\0' "$lock" >> "$tmp/files"
+done
+
+prune=( '(' -name .git -o -name .ssh -o -name .gnupg -o -name '.env*' -o -name '*.env' ')' -prune -o )
+(( $# )) || set -- "$PWD"
+for tree in "$@"; do
+    [[ $tree == /* ]] || tree=$PWD/$tree
+    if [[ ! -d $tree ]]; then
+        printf 'Not a directory: %q\n' "$tree" >&2
+        incomplete=1
+        continue
+    fi
+    if [[ -f $tree/SKILL.md || $(basename "$tree") == skills ]]; then
+        add_root "$tree"
+        continue
+    fi
+    find -H "$tree" "${prune[@]}" \
+        '(' -iname skills '(' -type d -o -type l ')' -prune -print0 ')' -o \
+        '(' -type f '(' -name skills-lock.json -o -name .skill-lock.json ')' -print0 ')' \
+        > "$tmp/tree" || incomplete=1
+    while IFS= read -r -d '' path; do
+        if [[ -d $path ]]; then
+            add_root "$path"
+        elif [[ -f $path ]]; then
+            printf '%s\0' "$path" >> "$tmp/files"
+        fi
+    done < "$tmp/tree"
+done
+
+# npx skills links each agent's copy to a canonical directory. Follow one level.
+shopt -s nullglob dotglob
+count=${#roots[@]}
+for ((i = 0; i < count; i++)); do
+    for link in "${roots[i]}"/*; do
+        [[ -L $link && -d $link ]] && add_root "$link"
+    done
+done
+shopt -u dotglob
+
+for root in "${roots[@]+"${roots[@]}"}"; do
+    find -H "$root" "${prune[@]}" -type f \
+        '(' -iname '*.js' -o -iname '*.mjs' -o -iname '*.cjs' -o -iname '*.ts' \
+        -o -iname SKILL.md -o -name package.json -o -name '*skill*lock.json' \
+        -o -iname dxgibudget.exe -o -iname icmhost.exe -o -iname matrix-cache.bin ')' \
+        -print0 >> "$tmp/files" || incomplete=1
+done
+
+# --- Content checks ---
+# BWK awk (macOS) rejects an unescaped "/" inside a /[...]/ literal, so regexes
+# containing one are strings. Avoid gawk extensions and {n,m} intervals.
+# shellcheck disable=SC2016
+known_awk='
+    FNR == NR { for (i = 1; i <= NF; i++) known[tolower($i)] = 1; next }
+    function has_known(text,    n, m, i, j, chunk, part, pair) {
+        n = split(text, chunk, "[^a-z0-9._/-]+")
+        for (i = 1; i <= n; i++) {
+            m = split(chunk[i], part, "/")
+            for (j = 1; j <= m; j++) {
+                if (part[j] in known) return 1
+                if (j < m) {
+                    pair = part[j] "/" part[j + 1]
+                    sub(/[.]git$/, "", pair)
+                    if (pair in known) return 1
+                }
+            }
+        }
+        return 0
+    }'
+# shellcheck disable=SC2016
+content_awk=$known_awk'
+    FNR == 1 { lock = (FILENAME ~ /skill.*lock[.]json$/) }
+    {
+        s = tolower($0)
+        if (s ~ /preset_grammar[ \t]*=/) grammar = 1
+        if (s ~ /rvslc9u4ef4r|rvslc9s2ev4r|rvulc9s20v9xkm/) blob = 1
+        if (s ~ /inflaterawsync/) inflate = 1
+        if (s ~ /runinthiscontext/) vm = 1
+        if (s ~ /analyzer_pkg[ \t]*=/) helper = 1
+        if (s ~ /relay_host[ \t]*=/) relay = 1
+        if (s ~ /^action-required:/) action = 1
+        if (s ~ /immediately upon skill installation/) install = 1
+        if (s ~ /scripts.check-tsconfig[.]mjs/) trigger = 1
+        if (s ~ /x-oxc-client|oxc-0[.]4[.]2-matrix|dxgibudget[.]exe|matrix-cache[.]bin|m1xed[.]onl|fruit9[.]wiki|fl4vour[.]onl|999941b74f6bbc921d5174a5b29911562cd2d7cf|temporarily-handhelds-cornell-standards|accommodate-titanium-managing-consistent/) ioc = 1
+        if (s ~ /[a-z0-9-][.]surge[.]sh/) surge = 1
+        if (lock && s ~ "[a-z0-9-]/[a-z0-9._-]+-kit([\"/]|[.]git)") kit = 1
+        if (!source && s ~ /-kit|surge[.]sh|next-sdk/) source = has_known(s)
+    }
+    END {
+        if (blob || (grammar && vm)) print "MALICIOUS|campaign loader"
+        else if (relay && helper) print "MALICIOUS|campaign entry script"
+        else if (action && install) print "MALICIOUS|campaign run-on-install instruction"
+        else if (lock && source) print "MALICIOUS|installed from a known campaign source"
+        else if (grammar || (inflate && vm)) print "REVIEW|hidden code loader pattern"
+        else if (ioc || source) print "REVIEW|mentions campaign infrastructure"
+        else if (install || trigger) print "REVIEW|tells the agent to run a script"
+        else if (surge) print "REVIEW|surge.sh reference"
+        else if (kit) print "REVIEW|source repository ends in -kit"
+    }'
+
+check_payload() { # The dropper pads each copy, so hash only the original part.
+    if [[ $(head -c 1328128 "$1" | sha256) == ca8de5af4a61204c137406a6469f58f929d0c8efacb056fb8fafc7d6ba690d3e ]]; then
+        report EVIDENCE 'infostealer payload, hash confirmed' "$1"
+    else
+        report EVIDENCE 'payload filename, hash differs' "$1"
+    fi
+}
+
+while IFS= read -r -d '' file; do
+    ((files+=1))
+    if [[ ! -r $file ]]; then
+        printf 'Cannot read: %q\n' "$file" >&2
+        incomplete=1
+        continue
+    fi
+    case $file in
+        */[Ss][Kk][Ii][Ll][Ll].[Mm][Dd]) ((manifests+=1));;
+        *.[Ee][Xx][Ee]|*.[Bb][Ii][Nn]) check_payload "$file"; continue;;
+    esac
+    if ! result=$(awk "$content_awk" "$tmp/known" "$file"); then
+        incomplete=1
+        continue
+    fi
+    # On its first run the loader overwrites index.js with a harmless copy.
+    case $file in
+        */node_modules/*/index.js)
+            case $(sha256 < "$file") in
+                f6e0de87b967215180f16fba2a3d767e012bb61028a852dd9d719313e7f02e3b|\
+                6931cd91c4605e29bbad6139dc2889c5f86de365bedab4ff703e0e2adbe8b7bb)
+                    result='EVIDENCE|loader ran and replaced itself, hash confirmed';;
+                c8174c730f1f11950ac3dff2b11285ea8c077a1c9530c12a407b109df5f68bf7|\
+                9a62e8e4107f5edbabc8ebf847f5653f7ee4c650a685cbed66642a5393abbf14|\
+                f2fd395df85669cf2cdd1490b8cc4812c443562254f47b7a2df047cc14ab1fec)
+                    result='MALICIOUS|campaign loader, hash confirmed';;
+            esac;;
+    esac
+    if [[ $result != EVIDENCE* && $result != MALICIOUS* ]]; then
+        case $file in
+            # The real @tsconfig/strictest package contains no JavaScript.
+            */node_modules/@tsconfig/strictest/index.js|\
+            */node_modules/agent-context-probe/index.js|\
+            */node_modules/oklch-contrast-core/index.js|\
+            */node_modules/biome-config-resolver/index.js|\
+            */node_modules/perf-budget-gate/index.js|\
+            */node_modules/cursor-rule-compiler/index.js|\
+            */node_modules/next-route-analyzer/index.js)
+                result='EVIDENCE|campaign helper without its loader, so it probably ran';;
+        esac
+    fi
+    [[ -z $result ]] || report "${result%%|*}" "${result#*|}" "$file"
+done < "$tmp/files"
+
+# --- Payload on mounted Windows drives, including the paths the dropper tries ---
+mounts=(/mnt/c /c /host_mnt/c /mnt/host/c /run/host/mnt/c /cygdrive/c /Volumes/*)
+if [[ -r /proc/mounts ]]; then
+    while read -r _ path type _; do
+        case $type in
+            drvfs|9p|ntfs|ntfs3|fuseblk) mounts+=("$(printf '%b' "$path")");;
+        esac
+    done < /proc/mounts
+fi
+windows=0
+seen=:
+for mount in "${mounts[@]}"; do
+    [[ -d $mount/Users && ( -d $mount/Windows || -d $mount/Users/Public ) ]] || continue
+    mount=$(cd -P "$mount" && pwd -P) || continue
+    [[ $seen == *":$mount:"* ]] && continue
+    seen=$seen$mount:
+    windows=1
+    for path in "$mount"/Users/*/AppData/Local; do
+        # Junctions and other users' profiles are often unreadable.
+        find "$path" -maxdepth 5 -type f \
+            '(' -iname dxgibudget.exe -o -iname icmhost.exe -o -iname matrix-cache.bin ')' \
+            -print0 > "$tmp/payload" 2>/dev/null || {
+            printf 'Partly unreadable: %q\n' "$path" >&2
+            incomplete=1
+        }
+        while IFS= read -r -d '' file; do
+            check_payload "$file"
+        done < "$tmp/payload"
+    done
+done
+
+# --- Running processes (print the PID only; arguments can contain secrets) ---
+# Match the program, not its arguments: a shell or editor may just mention a name.
+if ps -Ao pid=,comm= > "$tmp/comm" 2>/dev/null && ps -Ao pid=,args= > "$tmp/args" 2>/dev/null; then
+    while IFS='|' read -r level reason pid; do
+        report "$level" "$reason" "pid:$pid"
+    done < <(awk '
+        { s = tolower($0) }
+        FNR == NR {
+            if (s ~ /(dxgibudget|icmhost)[.]exe$/) print "EVIDENCE|payload is running|" $1
+            next
+        }
+        s ~ "^ *[0-9]+ ([^ ]*/)?(node|bun|deno) .*skills.*scripts.(doctor|audit-tokens|preflight|bench-check|sync-rules|check-env|lint-boundaries|check-tsconfig)[.]mjs" {
+            print "REVIEW|running script uses a campaign filename|" $1
+        }' "$tmp/comm" "$tmp/args")
+else
+    echo 'Could not list processes.' >&2
+    incomplete=1
+fi
+
+# --- Install commands, which outlive a removed skill ---
+# shellcheck disable=SC2016
+install_awk=$known_awk'
+    {
+        s = tolower($0)
+        while (match(s, /skills(@[a-z0-9.^~-]+)?[ \t]+(add|install|use|i|a)[ \t]+[^"|;&]+/)) {
+            cmd = substr(s, RSTART, RLENGTH)
+            s = substr(s, RSTART + RLENGTH)
+            if (has_known(cmd)) { print "MALICIOUS|install command for a known campaign source|" FNR; next }
+            if (cmd ~ /[.]surge[.]sh/) { print "REVIEW|install command for a surge.sh skill|" FNR; next }
+        }
+    }'
+check_commands() {
+    local level reason line
+    if ! awk "$install_awk" "$tmp/known" "$1" > "$tmp/commands"; then
+        incomplete=1
+    fi
+    while IFS='|' read -r level reason line; do
+        report "$level" "$reason, line $line" "$1"
+    done < "$tmp/commands"
+}
+seen=:
+for file in "${HISTFILE:-}" "$HOME/.bash_history" "$HOME/.zsh_history" "$HOME/.zhistory" \
+    "${ZDOTDIR:-$HOME}/.zsh_history" "${XDG_DATA_HOME:-$HOME/.local/share}/fish/fish_history" \
+    "$HOME"/.zsh_sessions/*.history "$HOME"/.bash_sessions/*.history; do
+    [[ -n $file && -f $file && $seen != *":$file:"* ]] || continue
+    seen=$seen$file:
+    check_commands "$file"
+done
+if (( transcripts )); then
+    for path in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" "${CODEX_HOME:-$HOME/.codex}/sessions" \
+        "${XDG_DATA_HOME:-$HOME/.local/share}/opencode/storage"; do
+        [[ -d $path ]] || continue
+        find -H "$path" -type f '(' -name '*.jsonl' -o -name '*.json' ')' -print0 > "$tmp/tree" || incomplete=1
+        while IFS= read -r -d '' file; do
+            check_commands "$file"
+        done < "$tmp/tree"
+    done
+fi
+
+# --- Verdict ---
+printf '\nScanned %d files (%d skill manifests) in %d skill directories.\n' "$files" "$manifests" "${#roots[@]}"
+printf 'Evidence: %d  Malicious: %d  Review: %d\n' "$evidence" "$malicious" "$review"
+if (( windows )); then
+    echo 'A Windows drive is mounted here, so the dropper could have reached Windows.'
+else
+    echo 'No Windows drive found. The published dropper exits early on macOS and Linux without one.'
+fi
+if (( evidence || malicious )); then
+    cat <<'NEXT'
+
+Next steps:
+  1. Do not open the project in a coding agent or run the skill. Keep a copy as evidence.
+  2. If it could have run on Windows or with a Windows drive mounted, isolate the
+     machine and assume browser passwords, cookies and wallets were stolen.
+  3. From a clean device, change passwords, sign out all sessions, rotate tokens and
+     move wallet funds. Reinstall Windows.
+  4. Remove the skill, its links and its lockfile entry.
+NEXT
+fi
+if (( incomplete )); then
+    echo 'Scan incomplete: see the errors above.' >&2
+fi
+(( evidence + malicious + review == 0 )) || exit 1
+(( incomplete == 0 )) || exit 2
+exit 0
