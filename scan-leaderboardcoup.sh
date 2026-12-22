@@ -5,6 +5,11 @@
 set -u
 export LC_ALL=C
 
+scanner_version=0.3.0
+# Change this whenever a source, hash, name or string below changes. If a machine
+# was scanned with an older value, scan it again.
+indicators_version=2026-12-22.2
+
 usage() {
     cat <<'HELP'
 Usage: bash scan-leaderboardcoup.sh [--transcripts] [PROJECT_TREE ...]
@@ -19,6 +24,7 @@ Looks for malicious skills and for signs that one already ran:
   - running processes, and install commands in shell history and npm logs
   --transcripts  also check Claude Code, Codex and OpenCode JSON transcripts
                  for install commands (can be slow)
+  --version      print the scanner and indicator versions
 
 Findings:
   EVIDENCE   the loader or payload appears to have run or been dropped
@@ -44,6 +50,7 @@ while (( $# )); do
     case $1 in
         -h|--help) usage; exit 0;;
         --transcripts) transcripts=1; shift;;
+        --version) printf 'scanner %s, indicators %s\n' "$scanner_version" "$indicators_version"; exit 0;;
         --) shift; break;;
         -*) printf 'Unknown option: %q\n' "$1" >&2; usage >&2; exit 2;;
         *) break;;
@@ -764,6 +771,7 @@ fi
 # Bit 0: findings. Bit 1: incomplete.
 status=$(( (evidence + malicious + review > 0) + 2 * (problems > 0) ))
 printf '\nScanned %d files (%d skill manifests) in %d skill directories.\n' "$files" "$manifests" "${#roots[@]}"
+printf 'Scanner %s, indicators %s.\n' "$scanner_version" "$indicators_version"
 printf 'Evidence: %d  Malicious: %d  Review: %d\n' "$evidence" "$malicious" "$review"
 if (( problems )); then
     printf 'Coverage: INCOMPLETE. %d problems, listed as errors above; those places were not fully checked.\n' "$problems"
