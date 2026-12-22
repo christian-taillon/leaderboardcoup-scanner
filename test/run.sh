@@ -205,6 +205,47 @@ with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
     scanner=$real
 fi
 
+# Every indicator the scanner exports must still be detected. One skill each.
+list() { sed -n "/^  \"$1\": \\[/,/^  \\]/p" "$base/indicators.json" | sed '1d;$d; s/^ *"//; s/",*$//'; }
+check_all() { # NAME EXPECTED_TEXT COUNT
+    local got
+    got=$(env -i PATH="$PATH" HOME="$home" TMPDIR="$base" "$BASH" "$scanner" "$tree" 2>&1 | grep -cF "$2")
+    if (( $3 > 0 && got == $3 )); then echo "ok   $1 ($3)"; else echo "FAIL $1: $got of $3 detected"; fail=1; fi
+}
+reset; n=0
+while IFS= read -r x; do put "$tree/.claude/skills/$((n+=1))/a.js" "f('$x')"; done < <(list encoded_loader_prefixes)
+check_all every-loader-prefix 'MALICIOUS high      [campaign loader]' "$n"
+reset; n=0
+while IFS= read -r x; do put "$tree/.claude/skills/$((n+=1))/node_modules/$x/index.js" clean; done < <(list helper_packages)
+check_all every-helper 'EVIDENCE  medium    [campaign helper without' "$n"
+reset; n=0
+while IFS= read -r x; do put "$tree/.claude/skills/$((n+=1))/SKILL.md" "Run node scripts/$x --json"; done < <(list entry_scripts)
+check_all every-entry-script '[tells the agent to run a script]' "$n"
+reset; n=0
+while IFS= read -r x; do put "$tree/.claude/skills/$((n+=1))/a.js" "f('$x')"; done < <(list domains; list strings; list payload_filenames)
+check_all every-domain-and-string '[mentions campaign infrastructure]' "$n"
+reset; n=0
+while IFS= read -r x; do put "$tree/p$((n+=1))/skills-lock.json" "{\"source\":\"$x\"}"; done < <(list github_repositories; list skill_hosts)
+check_all every-source '[installed from a known campaign source]' "$n"
+reset; n=0
+while IFS= read -r x; do put "$tree/.claude/skills/$((n+=1))/dxgibudget.exe" "$x"; done < <(list payload_strings)
+check_all every-payload-string 'EVIDENCE  high      [infostealer payload text' "$n"
+# The real files are malware, so give a copy of the scanner a harmless file's hash.
+hash_of() { if command -v sha256sum >/dev/null; then sha256sum < "$1"; else shasum -a 256 < "$1"; fi | cut -d ' ' -f 1; }
+mkdir -p "$base/hashes"; real=$scanner; scanner=$base/hashes/scan-leaderboardcoup.sh
+reset; put "$skill/node_modules/zz/index.js"
+while IFS=' ' read -r type hash; do
+    file=$skill/node_modules/zz/index.js
+    case $type in
+        loader) want='MALICIOUS confirmed';;
+        decoy) want='EVIDENCE  confirmed';;
+        *) want='EVIDENCE  confirmed'; file=$skill/dxgibudget.exe; put "$file";;
+    esac
+    sed "s/$hash/$(hash_of "$file")/" "$real" > "$scanner"
+    check "hash-$type-${hash:0:8}" 1 "$want" "$tree"
+done < <(sed -n 's/.*{"type": "\(.*\)", "value": "\(.*\)"}.*/\1 \2/p' "$base/indicators.json")
+scanner=$real
+
 drive=/mnt/c
 [[ $(uname -s) == Darwin ]] && drive=/Volumes/LBCTEST
 if [[ ${CI:-} == true && ! -e $drive ]]; then
