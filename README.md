@@ -1,5 +1,8 @@
 # leaderboardcoup-scanner
 
+> [!NOTE]
+> **Under active development.** Use it as a starting point for discovery, not a final verdict. [Issues](https://github.com/christian-taillon/leaderboardcoup-scanner/issues) and [PRs](https://github.com/christian-taillon/leaderboardcoup-scanner/pulls) are welcome.
+
 Check Linux and macOS machines for malicious agent skills from the **LeaderboardCoup** skills.sh campaign, and for signs that one already ran.
 
 [JFrog reported](https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/) about 9,100 fake skills that tell coding agents to run a script on install. The script drops a Windows infostealer, including from WSL or any Linux system with a Windows drive mounted.
@@ -44,7 +47,11 @@ It is one Bash file that uses stock system tools. It works offline, never runs o
 
 ## Limits
 
-A clean result does not prove a machine is safe. The source list is from December 21, 2026, and the campaign was still active then. Archives, agent databases, deleted files, network logs and memory are not checked. Transcripts and notes that discuss the campaign can cause false positives.
+A clean result does not prove a machine is safe. The source list is from December 21, 2026, and the campaign was still active then.
+
+- **Not checked:** archives, agent databases, deleted files, network logs, memory, or the Windows Registry, Scheduled Tasks and Startup folders.
+- **Skipped:** skills inside `node_modules` or `.venv`, unless you pass that directory. A skill's own `node_modules` is always scanned.
+- **False positives:** transcripts and notes that discuss the campaign, and legitimate repositories ending in `-kit`.
 
 On Windows itself, follow the guidance in JFrog's post.
 

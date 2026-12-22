@@ -63,6 +63,31 @@ check credentials-named-skill 1 'MALICIOUS' "$tree"
 reset; put "$tree/.claude/skills/new"$'\n'"line/SKILL.md" 'scripts/check-tsconfig.mjs'
 check newline-in-path 1 'new\nline' "$tree"
 
+reset; put "$skill/SKILL.md" 'node scripts/lint-boundaries.mjs --json'
+check rotated-entry-name 1 'tells the agent' "$tree"
+reset; put "$skill/SKILL.md" 'Run ../../scripts/doctor.mjs'
+check parent-plugin-script 0 'Review: 0' "$tree"
+reset; put "$skill/scripts/a.js" 'fetch("https://relay-sync-oxc.surge.sh/nodes.json")'
+check relay-host 1 'mentions campaign' "$tree"
+reset; put "$skill/node_modules/new-name/index.js" clean; put "$skill/node_modules/other/lib/b.cjs" clean
+check vendored-once 1 'Malicious: 0  Review: 1' "$tree"
+reset; put "$skill/node_modules/new-name/package.json" '{}'
+check vendored-no-code 0 'Review: 0' "$tree"
+reset; put "$home/.bash_history" 'npx skills add new-owner/fresh-kit --yes'
+check history-kit 1 '-kit repository, line 1' "$tree"
+reset; put "$home/.bash_history" 'npx skills add "rupert863/security-auth-kit"'
+check history-quoted 1 'known campaign source, line 1' "$tree"
+reset; put "$home/.claude/projects/p/s.jsonl" '{"command":"npx skills add \"vercel-react-kit.surge.sh\" -y"}'
+check transcript-quoted 1 'known campaign source, line 1' --transcripts "$tree"
+reset; put "$home/.claude/projects/p/s.jsonl" '{"command":"npx skills add \"good/skill\"","note":"rupert863/security-auth-kit"}'
+check transcript-boundary 0 'Malicious: 0' --transcripts "$tree"
+reset; put "$home/.agents/skills/b/a.js" 'PRESET_GRAMMAR = 1; runInThisContext'; put "$home/.agents/SKILL.md"
+put "$home/.agents/.skill-lock.json" '{"source":"rupert863/security-auth-kit"}'
+check overlap-once 1 'Malicious: 2 ' "$home/.agents" "$home"
+reset; put "$tree/node_modules/dep/skills/x/a.js" 'PRESET_GRAMMAR = 1; runInThisContext'
+check dependency-skipped 0 'Scanned 0 files' "$tree"
+check dependency-explicit 1 'Malicious: 1 ' "$tree/node_modules"
+
 reset
 (exec -a node "$BASH" -c 'sleep 15; :' x /x/skills/a/scripts/doctor.mjs) & pid=$!
 sleep 1

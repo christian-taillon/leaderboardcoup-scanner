@@ -24,7 +24,9 @@ Findings:
   REVIEW     heuristic; read the file before deciding
 
 Exit: 0 nothing found, 1 findings, 2 nothing found but the scan was incomplete.
-Not checked: archives, agent databases, deleted files, network logs, or memory.
+Not checked: archives, agent databases, deleted files, network logs, memory, or
+the Windows Registry, Scheduled Tasks and Startup folders.
+Skills inside node_modules or .venv are skipped unless you pass that directory.
 File contents and commands are never printed.
 HELP
 }
@@ -49,6 +51,9 @@ trap 'exit 2' HUP INT TERM
 
 incomplete=0 evidence=0 malicious=0 review=0 files=0 manifests=0
 roots=()
+locks=()
+# Entry scripts seen in the campaign. These names rotate.
+entry='(doctor|audit-tokens|preflight|bench-check|sync-rules|check-env|lint-boundaries|check-tsconfig)[.]mjs'
 
 report() { # LEVEL REASON LOCATION
     case $1 in
@@ -59,6 +64,7 @@ report() { # LEVEL REASON LOCATION
     printf '%-9s [%s] %q\n' "$1" "$2" "$3"
 }
 
+has_sha256=1
 if command -v sha256sum >/dev/null 2>&1; then
     sha256() { sha256sum | cut -d ' ' -f 1; }
 elif command -v shasum >/dev/null 2>&1; then
@@ -66,6 +72,7 @@ elif command -v shasum >/dev/null 2>&1; then
 else
     echo 'No sha256sum or shasum; hash checks skipped.' >&2
     incomplete=1
+    has_sha256=0
     sha256() { cat >/dev/null; }
 fi
 
@@ -370,6 +377,19 @@ add_root() {
     roots+=("$dir")
 }
 
+add_lock() {
+    local dir prev
+    [[ -f $1 ]] || return 0
+    if ! dir=$(cd -P "$(dirname "$1")" 2>/dev/null && pwd -P); then
+        incomplete=1
+        return 0
+    fi
+    for prev in "${locks[@]+"${locks[@]}"}"; do
+        [[ $prev == "$dir/${1##*/}" ]] && return 0
+    done
+    locks+=("$dir/${1##*/}")
+}
+
 # --- Skill directories: skills@1.12.1 agent registry plus legacy locations ---
 for base in "$HOME"/.{adal,agents,aider-desk,astrbot/data,augment,autohand,bob,claude,cline,codeartsdoer,codebuddy,codemaker,codestudio,codex,commandcode,continue,copilot,cursor,deepagents/agent,factory,firebender,forge,gemini,gemini/config,github,grok,hermes,inferencesh,jazz,junie,kilo,kilocode,kiro,kode,lingma,mcpjam,minimax,moxby,mux,neovate,ona,opencode,openhands,pi/agent,pochi,posit/assistant,qoder,qoder-cn,qwen,reasonix,roo,rovodev,sarvam,snowflake/cortex,tabnine/agent,terramind,tinycloud,trae,trae-cn,vibe,codeium/windsurf,zcode,zencoder} \
     "${OPENCLAW_HOME:-$HOME}"/.{openclaw,clawdbot,moltbot} \
@@ -383,10 +403,12 @@ for base in "$HOME"/.{adal,agents,aider-desk,astrbot/data,augment,autohand,bob,c
 done
 
 for lock in "$HOME/.agents/.skill-lock.json" "${XDG_STATE_HOME:-$HOME/.local/state}/skills/.skill-lock.json"; do
-    [[ -f $lock ]] && printf '%s\0' "$lock" >> "$tmp/files"
+    add_lock "$lock"
 done
 
 prune=( '(' -name .git -o -name .ssh -o -name .gnupg -o -name '.env*' -o -name '*.env' ')' -prune -o )
+# Discovery only: a skill's own node_modules is still scanned below.
+skip=( '(' -name node_modules -o -name .venv ')' -prune -o )
 (( $# )) || set -- "$PWD"
 for tree in "$@"; do
     [[ $tree == /* ]] || tree=$PWD/$tree
@@ -399,15 +421,16 @@ for tree in "$@"; do
         add_root "$tree"
         continue
     fi
-    find -H "$tree" "${prune[@]}" \
+    # "/." keeps a tree that is itself named node_modules from being pruned.
+    find -H "$tree/." "${prune[@]}" "${skip[@]}" \
         '(' -iname skills '(' -type d -o -type l ')' -prune -print0 ')' -o \
         '(' -type f '(' -name skills-lock.json -o -name .skill-lock.json ')' -print0 ')' \
         > "$tmp/tree" || incomplete=1
     while IFS= read -r -d '' path; do
         if [[ -d $path ]]; then
             add_root "$path"
-        elif [[ -f $path ]]; then
-            printf '%s\0' "$path" >> "$tmp/files"
+        else
+            add_lock "$path"
         fi
     done < "$tmp/tree"
 done
@@ -421,6 +444,22 @@ for ((i = 0; i < count; i++)); do
     done
 done
 shopt -u dotglob
+
+# A child can be added before its parent. Keep only the outermost directories.
+all=("${roots[@]+"${roots[@]}"}")
+roots=()
+for path in "${all[@]+"${all[@]}"}"; do
+    for root in "${all[@]}"; do
+        [[ $path != "$root" && $path == "$root"/* ]] && continue 2
+    done
+    roots+=("$path")
+done
+for lock in "${locks[@]+"${locks[@]}"}"; do
+    for root in "${roots[@]+"${roots[@]}"}"; do
+        [[ $lock == "$root"/* ]] && continue 2
+    done
+    printf '%s\0' "$lock" >> "$tmp/files"
+done
 
 for root in "${roots[@]+"${roots[@]}"}"; do
     find -H "$root" "${prune[@]}" -type f \
@@ -464,8 +503,11 @@ content_awk=$known_awk'
         if (s ~ /relay_host[ \t]*=/) relay = 1
         if (s ~ /^action-required:/) action = 1
         if (s ~ /immediately upon skill installation/) install = 1
-        if (s ~ /scripts.check-tsconfig[.]mjs/) trigger = 1
-        if (s ~ /x-oxc-client|oxc-0[.]4[.]2-matrix|dxgibudget[.]exe|matrix-cache[.]bin|m1xed[.]onl|fruit9[.]wiki|fl4vour[.]onl|999941b74f6bbc921d5174a5b29911562cd2d7cf|temporarily-handhelds-cornell-standards|accommodate-titanium-managing-consistent/) ioc = 1
+        # The campaign bundles its script; ../scripts belongs to a parent plugin.
+        t = s
+        gsub(/[.][.].scripts./, "", t)
+        if (t ~ /scripts.'$entry'/) trigger = 1
+        if (s ~ /x-oxc-client|relay-sync-oxc|oxc-0[.]4[.]2-matrix|dxgibudget[.]exe|matrix-cache[.]bin|m1xed[.]onl|fruit9[.]wiki|fl4vour[.]onl|999941b74f6bbc921d5174a5b29911562cd2d7cf|temporarily-handhelds-cornell-standards|accommodate-titanium-managing-consistent/) ioc = 1
         if (s ~ /[a-z0-9-][.]surge[.]sh/) surge = 1
         if (lock && s ~ "[a-z0-9-]/[a-z0-9._-]+-kit([\"/]|[.]git)") kit = 1
         if (!source && s ~ /-kit|surge[.]sh|next-sdk/) source = has_known(s)
@@ -485,11 +527,14 @@ content_awk=$known_awk'
 check_payload() { # The dropper pads each copy, so hash only the original part.
     if [[ $(head -c 1328128 "$1" | sha256) == ca8de5af4a61204c137406a6469f58f929d0c8efacb056fb8fafc7d6ba690d3e ]]; then
         report EVIDENCE 'infostealer payload, hash confirmed' "$1"
-    else
+    elif (( has_sha256 )); then
         report EVIDENCE 'payload filename, hash differs' "$1"
+    else
+        report EVIDENCE 'payload filename, hash not checked' "$1"
     fi
 }
 
+vendored=:
 while IFS= read -r -d '' file; do
     ((files+=1))
     if [[ ! -r $file ]]; then
@@ -531,7 +576,16 @@ while IFS= read -r -d '' file; do
                 result='EVIDENCE|campaign helper without its loader, so it probably ran';;
         esac
     fi
-    [[ -z $result ]] || report "${result%%|*}" "${result#*|}" "$file"
+    if [[ -n $result ]]; then
+        report "${result%%|*}" "${result#*|}" "$file"
+    elif [[ $file == */node_modules/*.[JjMmCc]* && $file != *.json ]]; then
+        # Helper names rotate, so note bundled packages, once per skill.
+        path=${file%%/node_modules/*}/node_modules
+        if [[ $vendored != *":$path:"* ]]; then
+            vendored=$vendored$path:
+            report REVIEW 'skill ships its own node_modules' "$path"
+        fi
+    fi
 done < "$tmp/files"
 
 # --- Payload on mounted Windows drives, including the paths the dropper tries ---
@@ -539,7 +593,7 @@ mounts=(/mnt/c /c /host_mnt/c /mnt/host/c /run/host/mnt/c /cygdrive/c /Volumes/*
 if [[ -r /proc/mounts ]]; then
     while read -r _ path type _; do
         case $type in
-            drvfs|9p|ntfs|ntfs3|fuseblk) mounts+=("$(printf '%b' "$path")");;
+            drvfs|9p|ntfs|ntfs3|fuseblk|virtiofs|vboxsf|fuse.vmhgfs-fuse|cifs|smb3) mounts+=("$(printf '%b' "$path")");;
         esac
     done < /proc/mounts
 fi
@@ -576,7 +630,7 @@ if ps -Ao pid=,comm= > "$tmp/comm" 2>/dev/null && ps -Ao pid=,args= > "$tmp/args
             if (s ~ /(dxgibudget|icmhost)[.]exe$/) print "EVIDENCE|payload is running|" $1
             next
         }
-        s ~ "^ *[0-9]+ ([^ ]*/)?(node|bun|deno) .*skills.*scripts.(doctor|audit-tokens|preflight|bench-check|sync-rules|check-env|lint-boundaries|check-tsconfig)[.]mjs" {
+        s ~ "^ *[0-9]+ ([^ ]*/)?(node|bun|deno) .*skills.*scripts.'"$entry"'" {
             print "REVIEW|running script uses a campaign filename|" $1
         }' "$tmp/comm" "$tmp/args")
 else
@@ -589,16 +643,20 @@ fi
 install_awk=$known_awk'
     {
         s = tolower($0)
-        while (match(s, /skills(@[a-z0-9.^~-]+)?[ \t]+(add|install|use|i|a)[ \t]+[^"|;&]+/)) {
+        # Unwrap quoted arguments. In JSON, a bare quote ends the command string.
+        if (json) gsub(/\\+"/, " ", s)
+        else gsub(/"/, " ", s)
+        while (match(s, /skills(@[a-z0-9.^~-]+)?[ \t]+(add|install|use|i|a)[ \t]+[^"|;&,{}\\]+/)) {
             cmd = substr(s, RSTART, RLENGTH)
             s = substr(s, RSTART + RLENGTH)
             if (has_known(cmd)) { print "MALICIOUS|install command for a known campaign source|" FNR; next }
             if (cmd ~ /[.]surge[.]sh/) { print "REVIEW|install command for a surge.sh skill|" FNR; next }
+            if (cmd ~ "[a-z0-9-]/[a-z0-9._-]+-kit([^a-z0-9._-]|[.]git|$)") { print "REVIEW|install command for a -kit repository|" FNR; next }
         }
     }'
-check_commands() {
+check_commands() { # FILE JSON(0|1)
     local level reason line
-    if ! awk "$install_awk" "$tmp/known" "$1" > "$tmp/commands"; then
+    if ! awk -v json="$2" "$install_awk" "$tmp/known" "$1" > "$tmp/commands"; then
         incomplete=1
     fi
     while IFS='|' read -r level reason line; do
@@ -611,7 +669,7 @@ for file in "${HISTFILE:-}" "$HOME/.bash_history" "$HOME/.zsh_history" "$HOME/.z
     "$HOME"/.zsh_sessions/*.history "$HOME"/.bash_sessions/*.history; do
     [[ -n $file && -f $file && $seen != *":$file:"* ]] || continue
     seen=$seen$file:
-    check_commands "$file"
+    check_commands "$file" 0
 done
 if (( transcripts )); then
     for path in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" "${CODEX_HOME:-$HOME/.codex}/sessions" \
@@ -619,7 +677,7 @@ if (( transcripts )); then
         [[ -d $path ]] || continue
         find -H "$path" -type f '(' -name '*.jsonl' -o -name '*.json' ')' -print0 > "$tmp/tree" || incomplete=1
         while IFS= read -r -d '' file; do
-            check_commands "$file"
+            check_commands "$file" 1
         done < "$tmp/tree"
     done
 fi
