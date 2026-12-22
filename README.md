@@ -6,7 +6,7 @@ Check Linux and macOS machines for malicious agent skills from the **Leaderboard
 
 ![Terminal output from the scanner showing synthetic test findings](assets/terminal.png)
 
-*Real scanner output from harmless, synthetic test files. Colors added for the image.*
+*Real scanner output from harmless, synthetic test files, rendered in a styled terminal window with colors added.*
 
 ## Usage
 
