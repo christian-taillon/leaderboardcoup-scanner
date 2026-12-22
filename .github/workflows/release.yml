@@ -1,0 +1,29 @@
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check that the tag matches the scanner version
+        run: bash scan-leaderboardcoup.sh --version | grep -F "scanner ${GITHUB_REF_NAME#v},"
+      - run: bash test/run.sh
+      - name: Package
+        run: |
+          name=leaderboardcoup-scanner-${GITHUB_REF_NAME#v}
+          mkdir -p "dist/$name"
+          cp scan-leaderboardcoup.sh skill-archives.sha256 indicators.json README.md LICENSE "dist/$name/"
+          cd dist
+          tar czf "$name.tar.gz" "$name"
+          cp "$name"/{scan-leaderboardcoup.sh,skill-archives.sha256,indicators.json} .
+          rm -r "$name"
+          sha256sum -- * > ../SHA256SUMS
+          mv ../SHA256SUMS .
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes --title "$GITHUB_REF_NAME"
