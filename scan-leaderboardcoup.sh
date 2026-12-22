@@ -20,6 +20,12 @@ cursor-rule-compiler next-route-analyzer'
 # First characters of the encoded PRESET_GRAMMAR string.
 blob_prefixes='rVsLc9u4Ef4r rVsLc9s2Ev4r rVuLc9s20v9XkM rVsLc9s4kv4rSG tRqLcts28lcQz7 7L1pk+pKkyb4V4'
 payload_names='dxgibudget.exe icmhost.exe matrix-cache.bin'
+# Version information and padding text inside the Windows payload.
+payload_strings='DXGIMemory Tools Corp.
+DXGI Memory Budget Viewer
+DXGI Adapter Memory Budget
+telemetry-hash=2c10ff62-b16a5f60
+TypeScript Compiler AST Rule Matrix Specification'
 domains='relay-sync-oxc.surge.sh m1xed.onl fruit9.wiki fl4vour.onl lloomify.com
 temporarily-handhelds-cornell-standards.trycloudflare.com accommodate-titanium-managing-consistent.trycloudflare.com
 positions-camping-capitol-helping.trycloudflare.com exclusive-ranked-seem-shapes.trycloudflare.com
@@ -73,7 +79,7 @@ Looks for malicious skills and for signs that one already ran:
   - loaders that ran and replaced themselves with a clean copy
   - CLAUDE.md, AGENTS.md, .cursorrules and .windsurfrules files that launch it
   - Git remotes that point to a known malicious repository
-  - the Windows payload in user profiles on mounted Windows drives (WSL etc.)
+  - the Windows payload, even if renamed, in user profiles on mounted Windows drives (WSL etc.)
   - running processes, and install commands in shell history and npm logs
   --jsonl        print one JSON object per line instead of text: a "finding" or
                  "error" record for each result, then one "summary" record
@@ -527,12 +533,19 @@ if (( indicators )); then
     # shellcheck disable=SC2086
     json_list entry_scripts "$(printf '%s.mjs\n' $entry_names)"; echo ,
     json_list payload_filenames "$payload_names"; echo ,
+    printf '  "payload_strings": [\n%s\n  ],\n' "$(sed 's/.*/    "&"/; $!s/$/,/' <<< "$payload_strings")"
+    printf '  "payload_sizes": [1328128, 3425280],\n'
     json_list encoded_loader_prefixes "$blob_prefixes"; echo ,
     json_list strings "$markers"; echo ,
     printf '  "payload_hashed_bytes": 1328128,\n  "sha256": [\n%s\n  ]\n}\n' \
         "$(sed -n 's/^\([0-9a-f]\{64\}\) \(.*\)/    {"type": "\2", "value": "\1"}/p' <<< "$hashes" | sed '$!s/$/,/')"
     exit 0
 fi
+
+# Known names, or any program with the exact size of the payload, with or without
+# its 2 MiB of padding. That finds renamed copies.
+payload_find=( -iname dxgibudget.exe -o -iname icmhost.exe -o -iname matrix-cache.bin
+    -o -iname '*.exe' '(' -size 3425280c -o -size 1328128c ')' )
 
 add_root() {
     local dir=$1 prev
@@ -642,7 +655,7 @@ for root in "${roots[@]+"${roots[@]}"}"; do
     find -H "$root" "${prune[@]}" -type f \
         '(' -iname '*.js' -o -iname '*.mjs' -o -iname '*.cjs' -o -iname '*.ts' \
         -o -iname SKILL.md -o -name package.json -o -name '*skill*lock.json' \
-        -o -iname dxgibudget.exe -o -iname icmhost.exe -o -iname matrix-cache.bin ')' \
+        -o "${payload_find[@]}" ')' \
         -print0 >> "$tmp/files" 2> "$tmp/err" || problems_from find
 done
 
@@ -718,9 +731,20 @@ content_awk=$known_awk'
     }'
 
 check_payload() { # The dropper pads each copy, so hash only the original part.
+    local name
+    if [[ ! -r $1 ]]; then
+        problem 'Cannot read' "$1"
+        return
+    fi
     hash_kind "$(head -c 1328128 "$1" | sha256)"
+    name=$(printf '%s' "${1##*/}" | tr '[:upper:]' '[:lower:]')
     if [[ $kind == payload* ]]; then
         report EVIDENCE confirmed 'infostealer payload, hash confirmed' "$1"
+    # Windows version information is UTF-16, so drop the NUL bytes first.
+    elif tr -d '\000' < "$1" | grep -aqF "$payload_strings"; then
+        report EVIDENCE high 'infostealer payload text, unknown build' "$1"
+    elif [[ " $payload_names " != *" $name "* ]]; then
+        : # Chosen by size alone, and nothing inside matches.
     elif (( has_sha256 )); then
         report EVIDENCE medium 'payload filename, hash differs' "$1"
     else
@@ -810,7 +834,7 @@ for mount in "${mounts[@]}"; do
     for path in "$mount"/Users/*/AppData/Local; do
         # Junctions and other users' profiles are often unreadable.
         find "$path" -maxdepth 5 -type f \
-            '(' -iname dxgibudget.exe -o -iname icmhost.exe -o -iname matrix-cache.bin ')' \
+            '(' "${payload_find[@]}" ')' \
             -print0 > "$tmp/payload" 2>/dev/null || {
             problem 'Partly unreadable' "$path"
         }

@@ -172,6 +172,16 @@ PY
     then echo 'ok   jsonl-valid'; else echo 'FAIL jsonl-valid'; cat "$base/out.jsonl" "$base/err"; fail=1; fi
 fi
 
+reset; put "$skill/bin/DxgiBudget.exe"
+check payload-name 1 'EVIDENCE  medium    [payload filename, hash differs]' "$tree"
+reset; put "$skill/bin/matrix-cache.bin" 'TypeScript Compiler AST Rule Matrix Specification v9'
+check payload-padding 1 'EVIDENCE  high      [infostealer payload text' "$tree"
+reset; mkdir -p "$skill/bin"
+{ printf 'DXGIMemory Tools Corp.' | sed 's/./&~/g' | tr '~' '\000'; head -c 3425236 /dev/zero; } > "$skill/bin/other.exe"
+check payload-renamed 1 'EVIDENCE  high      [infostealer payload text' "$tree"
+head -c 3425280 /dev/zero > "$skill/bin/other.exe"
+check payload-size-only 0 'Evidence: 0' "$tree"
+
 if command -v python3 >/dev/null; then
     zip() { # ARCHIVE ENTRY ...: a real compressed ZIP
         mkdir -p "$(dirname "$1")"

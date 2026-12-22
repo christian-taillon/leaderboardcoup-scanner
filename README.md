@@ -37,7 +37,7 @@ It is one Bash file, plus a list of archive hashes, and uses stock system tools.
 - `CLAUDE.md`, `AGENTS.md`, `.cursorrules` and `.windsurfrules` files that launch the script
 - Git remotes that point to a known malicious repository
 - Loaders that ran and replaced themselves with a clean copy
-- The Windows payload in user profiles on mounted Windows drives
+- The Windows payload, even if renamed, in user profiles on mounted Windows drives
 - Running processes, and install commands in shell history and npm logs
 
 ## Results

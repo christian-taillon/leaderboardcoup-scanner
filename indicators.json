@@ -578,6 +578,14 @@
     "icmhost.exe",
     "matrix-cache.bin"
   ],
+  "payload_strings": [
+    "DXGIMemory Tools Corp.",
+    "DXGI Memory Budget Viewer",
+    "DXGI Adapter Memory Budget",
+    "telemetry-hash=2c10ff62-b16a5f60",
+    "TypeScript Compiler AST Rule Matrix Specification"
+  ],
+  "payload_sizes": [1328128, 3425280],
   "encoded_loader_prefixes": [
     "rVsLc9u4Ef4r",
     "rVsLc9s2Ev4r",
