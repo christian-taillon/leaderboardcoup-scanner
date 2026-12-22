@@ -43,6 +43,13 @@ It is one Bash file that uses stock system tools. It works offline, never runs o
 | `MALICIOUS` | Matches a known campaign indicator; it may or may not have run |
 | `REVIEW` | Heuristic match; read the file before deciding |
 
+| Confidence | Meaning |
+|---|---|
+| `confirmed` | SHA-256 match |
+| `high` | Distinctive campaign code or text, or a published campaign source |
+| `medium` | Filename or package name match, or generic loader code |
+| `low` | A pattern that legitimate skills also use |
+
 | Exit code | Meaning |
 |---|---|
 | `0` | Nothing found |

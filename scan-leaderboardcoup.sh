@@ -24,6 +24,11 @@ Findings:
   EVIDENCE   the loader or payload appears to have run or been dropped
   MALICIOUS  matches a known campaign indicator; it may or may not have run
   REVIEW     heuristic; read the file before deciding
+Confidence:
+  confirmed  SHA-256 match
+  high       distinctive campaign code or text, or a published campaign source
+  medium     a filename or package name match, or generic loader code
+  low        a pattern that legitimate skills also use
 
 Exit: 0 nothing found, 1 findings, 2 nothing found but the scan was incomplete.
 Not checked: archives, agent databases, deleted files, network logs, memory, or
@@ -57,13 +62,13 @@ extra=()
 # Entry scripts seen in the campaign. These names rotate.
 entry='(doctor|audit-tokens|preflight|bench-check|sync-rules|check-env|lint-boundaries|check-tsconfig|validate-config|inspect-schema|init-runtime|verify-workspace)[.]mjs'
 
-report() { # LEVEL REASON LOCATION
+report() { # LEVEL CONFIDENCE REASON LOCATION
     case $1 in
         EVIDENCE) ((evidence+=1));;
         MALICIOUS) ((malicious+=1));;
         *) ((review+=1));;
     esac
-    printf '%-9s [%s] %q\n' "$1" "$2" "$3"
+    printf '%-9s %-9s [%s] %q\n' "$1" "$2" "$3" "$4"
 }
 
 has_sha256=1
@@ -552,20 +557,20 @@ content_awk=$known_awk'
         if (!source && s ~ /-kit|surge[.]sh|loca[.]lt|trycloudflare|ai-text-humanizer/) source = has_known(s)
     }
     END {
-        if (blob || (grammar && vm)) print "MALICIOUS|campaign loader"
-        else if (code && matrix && FILENAME ~ /node_modules/) print "EVIDENCE|loader ran and replaced itself"
-        else if (code && matrix) print "MALICIOUS|campaign entry script"
-        else if (relay && helper) print "MALICIOUS|campaign entry script"
-        else if (action && install) print "MALICIOUS|campaign run-on-install instruction"
-        else if (lock && source) print "MALICIOUS|installed from a known campaign source"
-        else if (remote && source) print "MALICIOUS|cloned from a known campaign source"
-        else if (grammar || (inflate && vm)) print "REVIEW|hidden code loader pattern"
-        else if (ioc || source || matrix) print "REVIEW|mentions campaign infrastructure"
-        else if (autorun) print "REVIEW|runs a script when the skill loads"
-        else if (install || trigger) print "REVIEW|tells the agent to run a script"
-        else if (surge) print "REVIEW|surge.sh reference"
-        else if (tunnel) print "REVIEW|installed from a temporary tunnel address"
-        else if (kit) print "REVIEW|source repository ends in -kit"
+        if (blob || (grammar && vm)) print "MALICIOUS|high|campaign loader"
+        else if (code && matrix && FILENAME ~ /node_modules/) print "EVIDENCE|high|loader ran and replaced itself"
+        else if (code && matrix) print "MALICIOUS|high|campaign entry script"
+        else if (relay && helper) print "MALICIOUS|high|campaign entry script"
+        else if (action && install) print "MALICIOUS|high|campaign run-on-install instruction"
+        else if (lock && source) print "MALICIOUS|high|installed from a known campaign source"
+        else if (remote && source) print "MALICIOUS|high|cloned from a known campaign source"
+        else if (grammar || (inflate && vm)) print "REVIEW|medium|hidden code loader pattern"
+        else if (ioc || source || matrix) print "REVIEW|medium|mentions campaign infrastructure"
+        else if (autorun) print "REVIEW|low|runs a script when the skill loads"
+        else if (install || trigger) print "REVIEW|low|tells the agent to run a script"
+        else if (surge) print "REVIEW|low|surge.sh reference"
+        else if (tunnel) print "REVIEW|low|installed from a temporary tunnel address"
+        else if (kit) print "REVIEW|low|source repository ends in -kit"
     }'
 
 check_payload() { # The dropper pads each copy, so hash only the original part.
@@ -574,11 +579,11 @@ check_payload() { # The dropper pads each copy, so hash only the original part.
     # The second hash is the compressed download, matrix-cache.bin.
     if [[ $hash == ca8de5af4a61204c137406a6469f58f929d0c8efacb056fb8fafc7d6ba690d3e ||
         $hash == 1b2351257054304eccabbd1c3cdfa013dc18139de7a800685d72adb76a400603 ]]; then
-        report EVIDENCE 'infostealer payload, hash confirmed' "$1"
+        report EVIDENCE confirmed 'infostealer payload, hash confirmed' "$1"
     elif (( has_sha256 )); then
-        report EVIDENCE 'payload filename, hash differs' "$1"
+        report EVIDENCE medium 'payload filename, hash differs' "$1"
     else
-        report EVIDENCE 'payload filename, hash not checked' "$1"
+        report EVIDENCE medium 'payload filename, hash not checked' "$1"
     fi
 }
 
@@ -604,7 +609,7 @@ while IFS= read -r -d '' file; do
             case $(sha256 < "$file") in
                 f6e0de87b967215180f16fba2a3d767e012bb61028a852dd9d719313e7f02e3b|\
                 6931cd91c4605e29bbad6139dc2889c5f86de365bedab4ff703e0e2adbe8b7bb)
-                    result='EVIDENCE|loader ran and replaced itself, hash confirmed';;
+                    result='EVIDENCE|confirmed|loader ran and replaced itself, hash confirmed';;
                 c8174c730f1f11950ac3dff2b11285ea8c077a1c9530c12a407b109df5f68bf7|\
                 9a62e8e4107f5edbabc8ebf847f5653f7ee4c650a685cbed66642a5393abbf14|\
                 25b90c83f67265709b88517b7f1f31678f52c378296dc561fc3baea6dc425716|\
@@ -616,7 +621,7 @@ while IFS= read -r -d '' file; do
                 c8c38fcb2dd5a9a9ef401ee03301ef3f19c20d3b16196420ad63671976f1daa8|\
                 cd72e13552dd5d1cc039665f5369614dad55633c1eb101c54394f9dabda9c592|\
                 fee666b0765bb42dd6c4834dbde499c2bc4dea5fb15ff34567a44ad4447a77c6)
-                    result='MALICIOUS|campaign loader, hash confirmed';;
+                    result='MALICIOUS|confirmed|campaign loader, hash confirmed';;
             esac;;
     esac
     if [[ $result != EVIDENCE* && $result != MALICIOUS* ]]; then
@@ -634,17 +639,18 @@ while IFS= read -r -d '' file; do
             */node_modules/perf-budget-gate/index.js|\
             */node_modules/cursor-rule-compiler/index.js|\
             */node_modules/next-route-analyzer/index.js)
-                result='EVIDENCE|campaign helper without its loader, so it probably ran';;
+                result='EVIDENCE|medium|campaign helper without its loader, so it probably ran';;
         esac
     fi
     if [[ -n $result ]]; then
-        report "${result%%|*}" "${result#*|}" "$file"
+        IFS='|' read -r level confidence reason <<< "$result"
+        report "$level" "$confidence" "$reason" "$file"
     elif [[ $file == */node_modules/*.[JjMmCc]* && $file != *.json ]]; then
         # Helper names rotate, so note bundled packages, once per skill.
         path=${file%%/node_modules/*}/node_modules
         if [[ $vendored != *":$path:"* ]]; then
             vendored=$vendored$path:
-            report REVIEW 'skill ships its own node_modules' "$path"
+            report REVIEW low 'skill ships its own node_modules' "$path"
         fi
     fi
 done < "$tmp/files"
@@ -683,16 +689,16 @@ done
 # --- Running processes (print the PID only; arguments can contain secrets) ---
 # Match the program, not its arguments: a shell or editor may just mention a name.
 if ps -Ao pid=,comm= > "$tmp/comm" 2>/dev/null && ps -Ao pid=,args= > "$tmp/args" 2>/dev/null; then
-    while IFS='|' read -r level reason pid; do
-        report "$level" "$reason" "pid:$pid"
+    while IFS='|' read -r level confidence reason pid; do
+        report "$level" "$confidence" "$reason" "pid:$pid"
     done < <(awk '
         { s = tolower($0) }
         FNR == NR {
-            if (s ~ /(dxgibudget|icmhost)[.]exe$/) print "EVIDENCE|payload is running|" $1
+            if (s ~ /(dxgibudget|icmhost)[.]exe$/) print "EVIDENCE|medium|payload is running|" $1
             next
         }
         s ~ "^ *[0-9]+ ([^ ]*/)?(node|bun|deno) .*skills.*scripts.'"$entry"'" {
-            print "REVIEW|running script uses a campaign filename|" $1
+            print "REVIEW|medium|running script uses a campaign filename|" $1
         }' "$tmp/comm" "$tmp/args")
 else
     echo 'Could not list processes.' >&2
@@ -710,19 +716,19 @@ install_awk=$known_awk'
         while (match(s, /skills(@[a-z0-9.^~-]+)?[ \t]+(add|install|use|i|a)[ \t]+[^"|;&,{}\\]+/)) {
             cmd = substr(s, RSTART, RLENGTH)
             s = substr(s, RSTART + RLENGTH)
-            if (has_known(cmd)) { print "MALICIOUS|install command for a known campaign source|" FNR; next }
-            if (cmd ~ /[.]surge[.]sh/) { print "REVIEW|install command for a surge.sh skill|" FNR; next }
-            if (cmd ~ /[.](loca[.]lt|trycloudflare[.]com|lhr[.]life)/) { print "REVIEW|install command for a temporary tunnel address|" FNR; next }
-            if (cmd ~ "[a-z0-9-]/[a-z0-9._-]+-kit([^a-z0-9._-]|[.]git|$)") { print "REVIEW|install command for a -kit repository|" FNR; next }
+            if (has_known(cmd)) { print "MALICIOUS|high|install command for a known campaign source|" FNR; next }
+            if (cmd ~ /[.]surge[.]sh/) { print "REVIEW|low|install command for a surge.sh skill|" FNR; next }
+            if (cmd ~ /[.](loca[.]lt|trycloudflare[.]com|lhr[.]life)/) { print "REVIEW|low|install command for a temporary tunnel address|" FNR; next }
+            if (cmd ~ "[a-z0-9-]/[a-z0-9._-]+-kit([^a-z0-9._-]|[.]git|$)") { print "REVIEW|low|install command for a -kit repository|" FNR; next }
         }
     }'
 check_commands() { # FILE JSON(0|1)
-    local level reason line
+    local level confidence reason line
     if ! awk -v json="$2" "$install_awk" "$tmp/known" "$1" > "$tmp/commands"; then
         incomplete=1
     fi
-    while IFS='|' read -r level reason line; do
-        report "$level" "$reason, line $line" "$1"
+    while IFS='|' read -r level confidence reason line; do
+        report "$level" "$confidence" "$reason, line $line" "$1"
     done < "$tmp/commands"
 }
 seen=:
