@@ -23,6 +23,8 @@ bash scan-leaderboardcoup.sh ~/projects
 
 Pass any number of project directories. With none, it scans the current directory. Global skill directories are always checked. Add `--transcripts` to also search Claude Code, Codex and OpenCode JSON transcripts for install commands.
 
+For Elastic, Splunk or an endpoint tool, `--jsonl` prints one JSON object per line: a `finding` or `error` record for each result, then one `summary`. Every record has the host, user, time, and scanner and indicator versions. If `indicators_version` has changed since a machine was last scanned, scan it again.
+
 It is one Bash file that uses stock system tools. It works offline, never runs or changes a skill, and never prints file contents.
 
 ## What it checks

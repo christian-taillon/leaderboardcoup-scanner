@@ -145,6 +145,27 @@ sleep 1
 check process-payload 1 'payload is running' "$tree"
 kill "$pid" 2>/dev/null
 
+# Every line must be valid JSON, whatever bytes a path contains.
+reset; put "$tree/.claude/skills/q\"b\\s"$'\n\t\x01'"é/a.js" 'PRESET_GRAMMAR = 1; runInThisContext'
+put "$home/.bash_history" $'ls\nnpx skills add rupert863/security-auth-kit'
+# macOS file systems reject names that are not valid UTF-8.
+mkdir "$tree/.claude/skills/bad"$'\xff' 2>/dev/null && put "$tree/.claude/skills/bad"$'\xff'"/a.js" 'PRESET_GRAMMAR = 1; runInThisContext'
+check jsonl-summary 3 '"type":"summary","result":"findings","complete":false,"exit_code":3' --jsonl "$tree" "$tree/none"
+check jsonl-line 1 '/.bash_history","line":2,' --jsonl "$tree"
+if command -v python3 >/dev/null; then
+    env -i PATH="$PATH" HOME="$home" TMPDIR="$base" "$BASH" "$scanner" --jsonl "$tree" "$tree/none" > "$base/out.jsonl" 2> "$base/err"
+    if python3 - "$base/out.jsonl" <<'PY' && [[ ! -s $base/err ]]
+import json, sys
+rows = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8")]
+kinds = [row["type"] for row in rows]
+assert kinds.count("summary") == 1 and kinds[-1] == "summary" and "error" in kinds
+found = [row for row in rows if row["type"] == "finding"]
+assert len(found) == rows[-1]["malicious"] and all(row["host"] and row["confidence"] for row in found)
+assert any('/q"b\\s\n\t\x01\u00e9/a.js' in row["path"] for row in found), found
+PY
+    then echo 'ok   jsonl-valid'; else echo 'FAIL jsonl-valid'; cat "$base/out.jsonl" "$base/err"; fail=1; fi
+fi
+
 drive=/mnt/c
 [[ $(uname -s) == Darwin ]] && drive=/Volumes/LBCTEST
 if [[ ${CI:-} == true && ! -e $drive ]]; then

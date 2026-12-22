@@ -12,7 +12,7 @@ indicators_version=2026-12-22.2
 
 usage() {
     cat <<'HELP'
-Usage: bash scan-leaderboardcoup.sh [--transcripts] [PROJECT_TREE ...]
+Usage: bash scan-leaderboardcoup.sh [--jsonl] [--transcripts] [PROJECT_TREE ...]
 
 Looks for malicious skills and for signs that one already ran:
   - every global skill directory used by npx skills, and every "skills"
@@ -22,6 +22,8 @@ Looks for malicious skills and for signs that one already ran:
   - Git remotes that point to a known malicious repository
   - the Windows payload in user profiles on mounted Windows drives (WSL etc.)
   - running processes, and install commands in shell history and npm logs
+  --jsonl        print one JSON object per line instead of text: a "finding" or
+                 "error" record for each result, then one "summary" record
   --transcripts  also check Claude Code, Codex and OpenCode JSON transcripts
                  for install commands (can be slow)
   --version      print the scanner and indicator versions
@@ -45,11 +47,12 @@ File contents and commands are never printed.
 HELP
 }
 
-transcripts=0
+transcripts=0 jsonl=0
 while (( $# )); do
     case $1 in
         -h|--help) usage; exit 0;;
         --transcripts) transcripts=1; shift;;
+        --jsonl) jsonl=1; shift;;
         --version) printf 'scanner %s, indicators %s\n' "$scanner_version" "$indicators_version"; exit 0;;
         --) shift; break;;
         -*) printf 'Unknown option: %q\n' "$1" >&2; usage >&2; exit 2;;
@@ -70,17 +73,61 @@ extra=()
 # Entry scripts seen in the campaign. These names rotate.
 entry='(doctor|audit-tokens|preflight|bench-check|sync-rules|check-env|lint-boundaries|check-tsconfig|validate-config|inspect-schema|init-runtime|verify-workspace)[.]mjs'
 
-report() { # LEVEL CONFIDENCE REASON LOCATION
+json_string() { # Sets $json to a quoted JSON string. Paths can hold any byte.
+    local s=$1 i hex char first=1
+    s=${s//\\/\\\\}
+    s=${s//\"/\\\"}
+    [[ $s == *[[:cntrl:]]* ]] || first=128
+    if (( first == 128 )) && [[ $s != *[!\ -~]* ]]; then json=\"$s\"; return; fi
+    for ((i = first; i < 256; i++)); do
+        (( i == 32 )) && i=127
+        # Keep valid UTF-8. Otherwise write each high byte as \u0080-\u00ff.
+        if (( i == 128 )) && printf '%s' "$s" | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1; then break; fi
+        printf -v hex '%02x' "$i"
+        printf -v char '%b' "\\x$hex"
+        s=${s//"$char"/\\u00$hex}
+    done
+    json=\"$s\"
+}
+if (( jsonl )); then
+    json_string "$(uname -n)"; json_common=\"host\":$json
+    json_string "$(id -un 2>/dev/null || id -u)"; json_common=$json_common,\"user\":$json
+    json_common=$json_common,\"scan_started\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"
+    json_common=$json_common,\"scanner_version\":\"$scanner_version\",\"indicators_version\":\"$indicators_version\"
+fi
+
+report() { # LEVEL CONFIDENCE REASON LOCATION [LINE]
     case $1 in
         EVIDENCE) ((evidence+=1));;
         MALICIOUS) ((malicious+=1));;
         *) ((review+=1));;
     esac
-    printf '%-9s %-9s [%s] %q\n' "$1" "$2" "$3" "$4"
+    if (( ! jsonl )); then
+        printf '%-9s %-9s [%s] %q\n' "$1" "$2" "$3${5:+, line $5}" "$4"
+        return
+    fi
+    local json level where
+    level=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+    if [[ $4 == pid:* ]]; then
+        where=\"pid\":${4#pid:}
+    else
+        json_string "$4"
+        where=\"path\":$json${5:+,\"line\":$5}
+    fi
+    json_string "$3"
+    printf '{"type":"finding","level":"%s","confidence":"%s","reason":%s,%s,%s}\n' \
+        "$level" "$2" "$json" "$where" "$json_common"
 }
 
 problem() { # MESSAGE [PATH]: something could not be checked
     ((problems+=1))
+    if (( jsonl )); then
+        local json message
+        json_string "$1"; message=$json
+        json_string "${2:-}"
+        printf '{"type":"error","message":%s,%s%s}\n' "$message" "${2:+\"path\":$json,}" "$json_common"
+        return
+    fi
     if (( $# > 1 )); then printf '%s: %q\n' "$1" "$2"; else printf '%s\n' "$1"; fi >&2
 }
 problems_from() { # COMMAND: report each line it wrote to $tmp/err
@@ -744,7 +791,7 @@ check_commands() { # FILE JSON(0|1)
         problem 'Cannot scan' "$1"
     fi
     while IFS='|' read -r level confidence reason line; do
-        report "$level" "$confidence" "$reason, line $line" "$1"
+        report "$level" "$confidence" "$reason" "$1" "$line"
     done < "$tmp/commands"
 }
 seen=:
@@ -770,6 +817,16 @@ fi
 # --- Verdict ---
 # Bit 0: findings. Bit 1: incomplete.
 status=$(( (evidence + malicious + review > 0) + 2 * (problems > 0) ))
+if (( jsonl )); then
+    result=clean complete=true drive=false
+    (( evidence + malicious + review )) && result=findings
+    (( problems )) && complete=false
+    (( windows )) && drive=true
+    printf '{"type":"summary","result":"%s","complete":%s,"exit_code":%d,"evidence":%d,"malicious":%d,"review":%d,"errors":%d,"files":%d,"skill_manifests":%d,"skill_directories":%d,"windows_drive":%s,"transcripts":%s,%s}\n' \
+        "$result" "$complete" "$status" "$evidence" "$malicious" "$review" "$problems" "$files" "$manifests" "${#roots[@]}" \
+        "$drive" "$( (( transcripts )) && echo true || echo false )" "$json_common"
+    exit "$status"
+fi
 printf '\nScanned %d files (%d skill manifests) in %d skill directories.\n' "$files" "$manifests" "${#roots[@]}"
 printf 'Scanner %s, indicators %s.\n' "$scanner_version" "$indicators_version"
 printf 'Evidence: %d  Malicious: %d  Review: %d\n' "$evidence" "$malicious" "$review"
