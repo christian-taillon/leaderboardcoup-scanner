@@ -25,6 +25,8 @@ Pass any number of project directories. With none, it scans the current director
 
 For Elastic, Splunk or an endpoint tool, `--jsonl` prints one JSON object per line: a `finding` or `error` record for each result, then one `summary`. Every record has the host, user, time, and scanner and indicator versions. If `indicators_version` has changed since a machine was last scanned, scan it again.
 
+To load the indicators into another tool, use [`indicators.json`](indicators.json). The scanner generates it with `--indicators`, so the two always match.
+
 It is one Bash file that uses stock system tools. It works offline, never runs or changes a skill, and never prints file contents.
 
 ## What it checks

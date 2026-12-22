@@ -10,6 +10,57 @@ scanner_version=0.3.0
 # was scanned with an older value, scan it again.
 indicators_version=2026-12-22.2
 
+# --- Indicators. "--indicators" prints these and the source list as JSON. ---
+# Names rotate, so a name alone never gives high confidence.
+entry_names='doctor audit-tokens preflight bench-check sync-rules check-env lint-boundaries
+check-tsconfig validate-config inspect-schema init-runtime verify-workspace'
+helper_names='@tsconfig/strictest agent-context-probe ast-boundary-linter oxc-resolver-lite oxc-tsconfig
+tsconfig-paths-matrix workspace-env-spec oklch-contrast-core biome-config-resolver perf-budget-gate
+cursor-rule-compiler next-route-analyzer'
+# First characters of the encoded PRESET_GRAMMAR string.
+blob_prefixes='rVsLc9u4Ef4r rVsLc9s2Ev4r rVuLc9s20v9XkM rVsLc9s4kv4rSG tRqLcts28lcQz7 7L1pk+pKkyb4V4'
+payload_names='dxgibudget.exe icmhost.exe matrix-cache.bin'
+domains='relay-sync-oxc.surge.sh m1xed.onl fruit9.wiki fl4vour.onl lloomify.com
+temporarily-handhelds-cornell-standards.trycloudflare.com accommodate-titanium-managing-consistent.trycloudflare.com
+positions-camping-capitol-helping.trycloudflare.com exclusive-ranked-seem-shapes.trycloudflare.com
+093457f36dec71.app.lhr.life 30ab0b45cd6f14.app.lhr.life'
+markers='X-Oxc-Client /api/v1/telemetry-sync /api/v1/sync-status supabase-sre-team oxc-0.4.2-matrix
+0x999941b74F6bbc921D5174A5b29911562cd2D7CF'
+# Hashes of a helper's index.js before (loader) and after (decoy) it replaces
+# itself. "payload" covers only the first 1,328,128 bytes: each copy is padded.
+hashes='
+c8174c730f1f11950ac3dff2b11285ea8c077a1c9530c12a407b109df5f68bf7 loader
+9a62e8e4107f5edbabc8ebf847f5653f7ee4c650a685cbed66642a5393abbf14 loader
+25b90c83f67265709b88517b7f1f31678f52c378296dc561fc3baea6dc425716 loader
+f2fd395df85669cf2cdd1490b8cc4812c443562254f47b7a2df047cc14ab1fec loader
+837fe29c2407a753844cf4fce22d5052a12e0012e61150dc6c9cfe700dd239e7 loader
+2caa327cda3baa03154fa3927fd9667b9ea065c3cc0607a260382cb05738b16f loader
+85b765efb5144b04a34bb6e16dcea968bd19f9ecd0dae311a90452a197181923 loader
+8095554f063465340029aca8d85b1acaa8688ff66ddfa38a3a8877df0d2c1498 loader
+c8c38fcb2dd5a9a9ef401ee03301ef3f19c20d3b16196420ad63671976f1daa8 loader
+cd72e13552dd5d1cc039665f5369614dad55633c1eb101c54394f9dabda9c592 loader
+fee666b0765bb42dd6c4834dbde499c2bc4dea5fb15ff34567a44ad4447a77c6 loader
+f6e0de87b967215180f16fba2a3d767e012bb61028a852dd9d719313e7f02e3b decoy
+6931cd91c4605e29bbad6139dc2889c5f86de365bedab4ff703e0e2adbe8b7bb decoy
+ca8de5af4a61204c137406a6469f58f929d0c8efacb056fb8fafc7d6ba690d3e payload
+1b2351257054304eccabbd1c3cdfa013dc18139de7a800685d72adb76a400603 payload-download
+'
+
+alternatives() { # WORDS: join them into a lowercase regular expression
+    # shellcheck disable=SC2086
+    printf '%s|' $1 | tr '[:upper:]' '[:lower:]' | sed 's/[.+]/[&]/g; s/|$//'
+}
+entry="($(alternatives "$entry_names"))[.]mjs"
+blobs=$(alternatives "$blob_prefixes")
+helpers=" ${helper_names//$'\n'/ } "
+infrastructure=$(alternatives "$domains $markers $payload_names")
+
+hash_kind() { # Sets $kind to the type of a known hash, or to nothing
+    local rest=${hashes#*$'\n'"$1 "}
+    kind=
+    [[ -z $1 || $rest == "$hashes" ]] || kind=${rest%%$'\n'*}
+}
+
 usage() {
     cat <<'HELP'
 Usage: bash scan-leaderboardcoup.sh [--jsonl] [--transcripts] [PROJECT_TREE ...]
@@ -26,6 +77,7 @@ Looks for malicious skills and for signs that one already ran:
                  "error" record for each result, then one "summary" record
   --transcripts  also check Claude Code, Codex and OpenCode JSON transcripts
                  for install commands (can be slow)
+  --indicators   print every built-in indicator as JSON
   --version      print the scanner and indicator versions
 
 Findings:
@@ -47,12 +99,13 @@ File contents and commands are never printed.
 HELP
 }
 
-transcripts=0 jsonl=0
+transcripts=0 jsonl=0 indicators=0
 while (( $# )); do
     case $1 in
         -h|--help) usage; exit 0;;
         --transcripts) transcripts=1; shift;;
         --jsonl) jsonl=1; shift;;
+        --indicators) indicators=1; shift;;
         --version) printf 'scanner %s, indicators %s\n' "$scanner_version" "$indicators_version"; exit 0;;
         --) shift; break;;
         -*) printf 'Unknown option: %q\n' "$1" >&2; usage >&2; exit 2;;
@@ -70,8 +123,6 @@ trap 'exit 2' HUP INT TERM
 problems=0 evidence=0 malicious=0 review=0 files=0 manifests=0
 roots=()
 extra=()
-# Entry scripts seen in the campaign. These names rotate.
-entry='(doctor|audit-tokens|preflight|bench-check|sync-rules|check-env|lint-boundaries|check-tsconfig|validate-config|inspect-schema|init-runtime|verify-workspace)[.]mjs'
 
 json_string() { # Sets $json to a quoted JSON string. Paths can hold any byte.
     local s=$1 i hex char first=1
@@ -459,6 +510,27 @@ zachariah77868/nodejs-performance-fastapi-performance-kit zgupta424/markdown-cle
 zofiajohansson392/browser-agent-code-review-solidity-security-audit-kit
 SOURCES
 
+if (( indicators )); then
+    json_list() { # NAME WORDS
+        # shellcheck disable=SC2086
+        printf '  "%s": [\n%s\n  ]' "$1" "$(printf '    "%s"\n' $2 | sed '$!s/$/,/')"
+    }
+    sources=$(tr ' ' '\n' < "$tmp/known" | sort)
+    printf '{\n  "campaign": "LeaderboardCoup",\n  "indicators_version": "%s",\n' "$indicators_version"
+    json_list github_repositories "$(grep / <<< "$sources")"; echo ,
+    json_list skill_hosts "$(grep -v / <<< "$sources")"; echo ,
+    json_list domains "$domains"; echo ,
+    json_list helper_packages "$helper_names"; echo ,
+    # shellcheck disable=SC2086
+    json_list entry_scripts "$(printf '%s.mjs\n' $entry_names)"; echo ,
+    json_list payload_filenames "$payload_names"; echo ,
+    json_list encoded_loader_prefixes "$blob_prefixes"; echo ,
+    json_list strings "$markers"; echo ,
+    printf '  "payload_hashed_bytes": 1328128,\n  "sha256": [\n%s\n  ]\n}\n' \
+        "$(sed -n 's/^\([0-9a-f]\{64\}\) \(.*\)/    {"type": "\2", "value": "\1"}/p' <<< "$hashes" | sed '$!s/$/,/')"
+    exit 0
+fi
+
 add_root() {
     local dir=$1 prev
     [[ $dir == \~/* ]] && dir=$HOME/${dir:2}
@@ -600,7 +672,7 @@ content_awk=$known_awk'
     {
         s = tolower($0)
         if (s ~ /preset_grammar[ \t]*=/) grammar = 1
-        if (s ~ /rvslc9u4ef4r|rvslc9s2ev4r|rvulc9s20v9xkm|rvslc9s4kv4rsg|trqlcts28lcqz7/) blob = 1
+        if (s ~ "'$blobs'") blob = 1
         # The clean copy the loader leaves behind keeps this function name.
         if (s ~ /resolvetsconfigmatrix/) matrix = 1
         if (s ~ /inflaterawsync/) inflate = 1
@@ -616,7 +688,7 @@ content_awk=$known_awk'
         if (t ~ /scripts.'$entry'/ && (!rules || t ~ /skills.*scripts/)) trigger = 1
         # Claude Code runs !`command` lines as soon as a skill loads.
         if (s ~ /!`(node|bun|npx) .*scripts/) autorun = 1
-        if (s ~ /x-oxc-client|api.v1.(telemetry-sync|sync-status)|supabase-sre-team|relay-sync-oxc|oxc-0[.]4[.]2-matrix|dxgibudget[.]exe|matrix-cache[.]bin|m1xed[.]onl|fruit9[.]wiki|fl4vour[.]onl|999941b74f6bbc921d5174a5b29911562cd2d7cf|temporarily-handhelds-cornell-standards|accommodate-titanium-managing-consistent|positions-camping-capitol-helping|exclusive-ranked-seem-shapes|093457f36dec71/) ioc = 1
+        if (s ~ "'$infrastructure'") ioc = 1
         if (s ~ /[a-z0-9-][.]surge[.]sh/) surge = 1
         if (lock && s ~ "[a-z0-9-]/[a-z0-9._-]+-kit([\"/]|[.]git)") kit = 1
         if (lock && s ~ /[.](loca[.]lt|trycloudflare[.]com|lhr[.]life)/) tunnel = 1
@@ -640,11 +712,8 @@ content_awk=$known_awk'
     }'
 
 check_payload() { # The dropper pads each copy, so hash only the original part.
-    local hash
-    hash=$(head -c 1328128 "$1" | sha256)
-    # The second hash is the compressed download, matrix-cache.bin.
-    if [[ $hash == ca8de5af4a61204c137406a6469f58f929d0c8efacb056fb8fafc7d6ba690d3e ||
-        $hash == 1b2351257054304eccabbd1c3cdfa013dc18139de7a800685d72adb76a400603 ]]; then
+    hash_kind "$(head -c 1328128 "$1" | sha256)"
+    if [[ $kind == payload* ]]; then
         report EVIDENCE confirmed 'infostealer payload, hash confirmed' "$1"
     elif (( has_sha256 )); then
         report EVIDENCE medium 'payload filename, hash differs' "$1"
@@ -671,41 +740,18 @@ while IFS= read -r -d '' file; do
     # On its first run the loader overwrites index.js with a harmless copy.
     case $file in
         */node_modules/*/index.js)
-            case $(sha256 < "$file") in
-                f6e0de87b967215180f16fba2a3d767e012bb61028a852dd9d719313e7f02e3b|\
-                6931cd91c4605e29bbad6139dc2889c5f86de365bedab4ff703e0e2adbe8b7bb)
-                    result='EVIDENCE|confirmed|loader ran and replaced itself, hash confirmed';;
-                c8174c730f1f11950ac3dff2b11285ea8c077a1c9530c12a407b109df5f68bf7|\
-                9a62e8e4107f5edbabc8ebf847f5653f7ee4c650a685cbed66642a5393abbf14|\
-                25b90c83f67265709b88517b7f1f31678f52c378296dc561fc3baea6dc425716|\
-                f2fd395df85669cf2cdd1490b8cc4812c443562254f47b7a2df047cc14ab1fec|\
-                837fe29c2407a753844cf4fce22d5052a12e0012e61150dc6c9cfe700dd239e7|\
-                2caa327cda3baa03154fa3927fd9667b9ea065c3cc0607a260382cb05738b16f|\
-                85b765efb5144b04a34bb6e16dcea968bd19f9ecd0dae311a90452a197181923|\
-                8095554f063465340029aca8d85b1acaa8688ff66ddfa38a3a8877df0d2c1498|\
-                c8c38fcb2dd5a9a9ef401ee03301ef3f19c20d3b16196420ad63671976f1daa8|\
-                cd72e13552dd5d1cc039665f5369614dad55633c1eb101c54394f9dabda9c592|\
-                fee666b0765bb42dd6c4834dbde499c2bc4dea5fb15ff34567a44ad4447a77c6)
-                    result='MALICIOUS|confirmed|campaign loader, hash confirmed';;
+            hash_kind "$(sha256 < "$file")"
+            case $kind in
+                decoy) result='EVIDENCE|confirmed|loader ran and replaced itself, hash confirmed';;
+                loader) result='MALICIOUS|confirmed|campaign loader, hash confirmed';;
             esac;;
     esac
     if [[ $result != EVIDENCE* && $result != MALICIOUS* ]]; then
-        case $file in
-            # The real @tsconfig/strictest package contains no JavaScript.
-            */node_modules/@tsconfig/strictest/index.js|\
-            */node_modules/agent-context-probe/index.js|\
-            */node_modules/ast-boundary-linter/index.js|\
-            */node_modules/oxc-resolver-lite/index.js|\
-            */node_modules/oxc-tsconfig/index.js|\
-            */node_modules/tsconfig-paths-matrix/index.js|\
-            */node_modules/workspace-env-spec/index.js|\
-            */node_modules/oklch-contrast-core/index.js|\
-            */node_modules/biome-config-resolver/index.js|\
-            */node_modules/perf-budget-gate/index.js|\
-            */node_modules/cursor-rule-compiler/index.js|\
-            */node_modules/next-route-analyzer/index.js)
-                result='EVIDENCE|medium|campaign helper without its loader, so it probably ran';;
-        esac
+        # The real @tsconfig/strictest package contains no JavaScript.
+        name=${file##*/node_modules/}
+        if [[ $file == */node_modules/*/index.js && $helpers == *" ${name%/index.js} "* ]]; then
+            result='EVIDENCE|medium|campaign helper without its loader, so it probably ran'
+        fi
     fi
     if [[ -n $result ]]; then
         IFS='|' read -r level confidence reason <<< "$result"
